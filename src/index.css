@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+
+  --color-background: #0B0E14;
+  --color-text: #E6EAF2;
+}
+
+html {
+
+  background-color: #FFFFFF;
+}
+
+html.dark {
+
+  background-color: var(--color-background);
+  color: var(--color-text);
+}
