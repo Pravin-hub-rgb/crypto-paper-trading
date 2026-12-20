@@ -3,11 +3,13 @@ import "./App.css";
 import Layout from "./components/Layout";
 import Login from "./features/login/Login";
 import Dashboard from "./features/dashboard/Dashboard";
-import { useEffect } from "react";
 import { useBinanceWebSocket } from "./hooks/useBinanceWebSocket";
+import { COINS } from "./constants/coins";
+
+const symbols = COINS.map((c) => c.symbol)
 
 function App() {
-  useBinanceWebSocket(["btcusdt"]);
+  useBinanceWebSocket(symbols);
   return (
     <>
     <Routes>
