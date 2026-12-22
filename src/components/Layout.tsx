@@ -4,10 +4,13 @@ import PriceTicker from "./PriceTicker";
 
 export default function Layout() {
     return (
-        <main>
+        <main className="pb-16 md:pb-0">
             <Navbar />
             <PriceTicker />
             <Outlet />
+            <footer className="border-t border-black/10 px-4 py-6 text-center text-xs opacity-60 dark:border-white/10">
+                Paper trading demo — simulated data, not investment advice.
+            </footer>
         </main>
     )
 }

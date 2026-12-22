@@ -76,3 +76,20 @@ One entry per ticket (or whenever something goes wrong or is learned). Newest at
 **Tests:** 5 new in `src/store/useTradingStore.test.ts` (duplicate username case-insensitive, duplicate nickname case-insensitive, success creates trader, no mutation on rejection, `selectTraderByNickname` normalized lookup). 27 total, all passing.
 
 **Known left:** after a successful sign-up the form only console-logs the trader; navigate/auto-login after signup is still undecided.
+
+---
+
+## 2026-12-22 — TR-5: Real app shell behind a guard
+
+**What was built:** Navbar header now shows the logged-in trader's nickname and cash; on phones (below `md`) the top nav links are hidden and a fixed bottom tab bar (same links + Logout/Login) appears; `Layout` gained a footer with the disclaimer line ("Paper trading demo — simulated data, not investment advice."); `/login` now redirects logged-in visitors to `/` via `<Navigate replace />`.
+
+**Problems found and fixed:**
+
+1. **Header requirement (nickname, cash, logout)** — Navbar only had logo + nav + logout. It now reads the active trader via `selectTraderById(activeTraderId)` and shows `nickname · $cash`.
+2. **Bottom tab bar** — the top nav is `hidden md:flex`; a `md:hidden fixed bottom-0` nav repeats the four links (Dashboard, Portfolio, History, Settings) plus the Logout/Login action.
+3. **Disclaimer text** — no spec existed in the docs; chose "Paper trading demo — simulated data, not investment advice."
+4. **Logged-in users on /login** — Login now returns `<Navigate to="/" replace />` when a session exists.
+
+**Tests:** 2 new in `src/components/ProtectedRoute.test.tsx` (logged-out redirect to /login, logged-in renders children). 29 total, all passing.
+
+**Verified manually:** log in → layout with nickname/cash in the header, live ticker, footer, bottom tab bar at 360px; `/portfolio` while logged out → sent to /login; refresh keeps the session on every page.

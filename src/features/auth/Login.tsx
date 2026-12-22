@@ -4,7 +4,7 @@ import z from "zod";
 import { useTradingStore } from "../../store/useTradingStore";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useState } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, Navigate } from "react-router";
 
 const formSchema = z.object({
   username: z.string().min(1, "Username is required"),
@@ -38,6 +38,11 @@ export default function Login() {
   );
   const logIn = useAuthStore((state) => state.logIn);
   const logInAsTrader = useAuthStore((state) => state.logInAsTrader);
+  const activeTraderId = useAuthStore((state) => state.activeTraderId);
+
+  if (activeTraderId) {
+    return <Navigate to="/" replace />;
+  }
 
   const onDemoLogin = (username: string) => {
     const trader = selectTraderByUsername(username);
