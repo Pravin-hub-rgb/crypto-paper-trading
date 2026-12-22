@@ -58,3 +58,21 @@ One entry per ticket (or whenever something goes wrong or is learned). Newest at
 **Tests:** 8 new in `src/store/useAuthStore.test.ts` (login success, wrong password, unknown username, case-insensitive lookup, `logInAsTrader`, persistence, logout) plus 5 new in `src/store/useTradingStore.test.ts` (selectTraderByNickname, registerTrader duplicate username/nickname, success). 27 total, all passing.
 
 **Known left:** TR-7 (sign-up deed: navigate/auto-login, duplicate checks as a store action) and the TR-4 dev log entry (this entry).
+
+---
+
+## 2026-12-22 — TR-7: Sign-up with duplicate checks (store gatekeeper)
+
+**What was built:** `registerTrader({ username, password, nickname })` in `useTradingStore`. It rejects an existing username (case-insensitive, via `selectTraderByUsername`) and an existing nickname (via the new `selectTraderByNickname`, compared normalized with `trim().toLowerCase()`), then creates the trader (id via `crypto.randomUUID()`, cash 10000, `isDemo: false`) and returns `{ ok: true; trader }`. Result shape: `{ ok: true; trader } | { ok: false; field: "username" | "nickname"; error }`.
+
+**Problems found and fixed:**
+
+1. **Syntax error in the `registerTrader` block** — `set((state) => {...}` was closed with `},` instead of `});`; the file did not parse.
+2. **Nickname lookup compared raw values** — `selectTraderByNickname` lowercased the input but compared it to the stored nickname, so seeded nicknames ("Trader A") never matched. Now both sides are normalized.
+3. **Signup.tsx** was a login copy: removed the store imports, demo-login section, navigate, and loginError state; on submit it calls `registerTrader(data)`, console-logs the created trader on success (deed navigation is still open), and shows the duplicate error via RHF `setError(result.field, { message: result.error })`.
+
+**Verified manually:** sign up with username `trader_a` or nickname `Trader A` → form shows the matching error; sign up with new values → trader appears in the store (visible on the traders list once that page returns); case variants ("TRADER_A", "  trader a ") are caught as duplicates.
+
+**Tests:** 5 new in `src/store/useTradingStore.test.ts` (duplicate username case-insensitive, duplicate nickname case-insensitive, success creates trader, no mutation on rejection, `selectTraderByNickname` normalized lookup). 27 total, all passing.
+
+**Known left:** after a successful sign-up the form only console-logs the trader; navigate/auto-login after signup is still undecided.

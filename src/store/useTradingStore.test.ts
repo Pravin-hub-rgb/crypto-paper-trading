@@ -82,6 +82,70 @@ describe("addTrader", () => {
   });
 });
 
+describe("selectTraderByNickname", () => {
+  it("finds a seed trader by nickname, case-insensitively", () => {
+    const trader = getState().selectTraderByNickname("  TRADER A ");
+
+    expect(trader).toMatchObject({ id: "demo-1", nickname: "Trader A" });
+  });
+
+  it("returns undefined for an unknown nickname", () => {
+    expect(getState().selectTraderByNickname("NoSuchNick")).toBeUndefined();
+  });
+});
+
+describe("registerTrader", () => {
+  it("rejects a taken username (case-insensitive)", () => {
+    const res = getState().registerTrader({
+      username: "TRADER_A",
+      password: "x",
+      nickname: "NewNick",
+    });
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.field).toBe("username");
+      expect(res.error).toMatch(/already taken/);
+    }
+    expect(Object.keys(getState().traders)).toHaveLength(25);
+  });
+
+  it("rejects a taken nickname (case-insensitive)", () => {
+    const res = getState().registerTrader({
+      username: "new_user",
+      password: "x",
+      nickname: "  trader a ",
+    });
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.field).toBe("nickname");
+      expect(res.error).toMatch(/already taken/);
+    }
+    expect(Object.keys(getState().traders)).toHaveLength(25);
+  });
+
+  it("creates a trader on success", () => {
+    const res = getState().registerTrader({
+      username: "new_user",
+      password: "pw",
+      nickname: "NewTrader",
+    });
+
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(getState().selectTraderById(res.trader.id)).toMatchObject({
+        id: res.trader.id,
+        username: "new_user",
+        password: "pw",
+        nickname: "NewTrader",
+        cash: 10000,
+        isDemo: false,
+      });
+    }
+  });
+});
+
 describe("persistence (partialize)", () => {
   it("persists traders only — never live prices", () => {
     useTradingStore.setState({
