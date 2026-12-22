@@ -13,7 +13,8 @@ dist-ssr
 *.local
 
 # docs
-docs/
+docs/*
+!docs/dev-log.md
 
 # environment files
 .env
