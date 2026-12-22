@@ -14,6 +14,7 @@ type TradingState = {
   traders: Record<string, Trader>;
   addTrader: () => void;
   selectTraderById: (id: string) => Trader | undefined;
+  selectTraderByUsername: (username: string) => Trader | undefined;
 };
 
 export const useTradingStore = create<TradingState>()(
@@ -44,6 +45,10 @@ export const useTradingStore = create<TradingState>()(
         }),
         selectTraderById: (id: string) => {
           return get().traders[id];
+        },
+        selectTraderByUsername: (username: string) => {
+          const find = username.trim().toLowerCase();
+          return Object.values(get().traders).find(t => t.username === find);
         }
     }),
     {
