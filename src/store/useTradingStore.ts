@@ -1,5 +1,7 @@
 import { create } from "zustand";
-import type { Symbol } from "../types/trading";
+import type { Symbol, Trader } from "../types/trading";
+import { SEED_TRADERS } from "../data/seedTraders";
+import { persist } from "zustand/middleware";
 
 type Price = {
   price: number;
@@ -9,15 +11,45 @@ type Price = {
 type TradingState = {
   prices: Partial<Record<Symbol, Price>>;
   updatePrice: (symbol: Symbol, price: number, changePct24h: number) => void;
+  traders: Record<string, Trader>;
+  addTrader: () => void;
+  selectTraderById: (id: string) => Trader | undefined;
 };
 
-export const useTradingStore = create<TradingState>()((set) => ({
-  prices: {},
-  updatePrice: (symbol, price, changePct24h) =>
-    set((state) => ({
-      prices: {
-        ...state.prices,
-        [symbol]: { price, changePct24h },
-      },
-    })),
-}));
+export const useTradingStore = create<TradingState>()(
+  persist(
+    (set, get) => ({
+      prices: {},
+      traders: SEED_TRADERS,
+      updatePrice: (symbol, price, changePct24h) =>
+        set((state) => ({
+          prices: {
+            ...state.prices,
+            [symbol]: { price, changePct24h },
+          },
+        })),
+      addTrader: () =>
+        set((state) => {
+          const id = crypto.randomUUID();
+          const newTrader: Trader = {
+            id,
+            username: `test-${id.slice(0, 6)}`,
+            password: "test123",
+            nickname: `Test_${id.slice(0, 6)}`,
+            cash: 10000,
+            joinedAt: Date.now(),
+            isDemo: false,
+          };
+          return { traders: { ...state.traders, [id]: newTrader } };
+        }),
+        selectTraderById: (id: string) => {
+          return get().traders[id];
+        }
+    }),
+    {
+      name: "trading-store",
+      partialize: (state) => ({ traders: state.traders }),
+      version: 1,
+    },
+  ),
+);
