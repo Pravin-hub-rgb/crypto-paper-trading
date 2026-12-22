@@ -39,3 +39,22 @@ One entry per ticket (or whenever something goes wrong or is learned). Newest at
 **Known warnings left behind (carried forward):** `useBinanceWebSocket.ts:21` — `react-hooks/exhaustive-deps` wants `updatePrice` in the dependency array. The action reference is stable in Zustand, so behaviour is correct; worth cleaning up with the TR-11 rework of this hook.
 
 **Verified manually:** prices tick on localhost, single WS socket in DevTools → Network.
+
+---
+
+## 2026-12-22 — TR-4: Store-based login (auth store as gatekeeper)
+
+**What was built:** `useAuthStore` with `logIn(username, password)`, `logInAsTrader(id)`, `logout`, and `activeTraderId`; the login form now asks the store to log in and reacts to the result (`{ ok: true } | { ok: false; error }`). `logInAsTrader` backs the demo buttons. `selectTraderByUsername` was fixed to trim + lowercase the input (case-insensitive login). Session persists via `persist` on `trading-dashboard-auth` → survives F5. Signup page was cleaned out of login logic (form + zod only; duplicate username/nickname check is TR-7).
+
+**Problems found and fixed:**
+
+1. **Missing import in `useAuthStore.ts`** — `logIn` body called `useTradingStore.getState().selectTraderByUsername`, but the store was never imported (TS2304). Added the import; one-way dependency, no cycle (trading never imports auth).
+2. **Login vs logIn naming mismatch** — the `AuthState` type said `login`, the implementation said `logIn`. TS reported missing property `login`, implicit-any parameters, and unused `login` in components. Renamed the type, implementation, and all `useAuthStore((s) => s.…)` subscriptions together.
+3. **Syntax error in the new `registerTrader` block** (TR-7 work): `set((state) => {...}` was closed with `},` instead of `});`. Fixed, plus `selectTraderByNickname` now compares normalized nicknames (seed nicknames like "Trader A" were never matched by a lowercased lookup).
+4. **Signup.tsx** was a copy of Login: removed the store imports, demo-login section, and navigate logic; on submit it just console-logs the form data (real sign-up deed is TR-7).
+
+**Verified manually:** log in with correct credentials → dashboard; wrong password → error message, username stays typed; refresh after login → still logged in (persisted session); demo buttons log in without a password.
+
+**Tests:** 8 new in `src/store/useAuthStore.test.ts` (login success, wrong password, unknown username, case-insensitive lookup, `logInAsTrader`, persistence, logout) plus 5 new in `src/store/useTradingStore.test.ts` (selectTraderByNickname, registerTrader duplicate username/nickname, success). 27 total, all passing.
+
+**Known left:** TR-7 (sign-up deed: navigate/auto-login, duplicate checks as a store action) and the TR-4 dev log entry (this entry).
