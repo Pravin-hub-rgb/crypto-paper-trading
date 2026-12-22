@@ -7,7 +7,7 @@ export default function TradersPage() {
     <div>
       <h1>Traders</h1>
       {Object.values(traders).map((trader, i) => (
-        <div>
+        <div key={i}>
           {i + 1} {trader.nickname}, {trader.cash}
         </div>
       ))}
