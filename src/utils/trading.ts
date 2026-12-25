@@ -14,8 +14,13 @@ export function getPositions(trades: Trade[]): Position[] {
   }
 
   return [...netBySymbol.entries()]
-    .filter(([, quantity]) => quantity > 0)
-    .map(([symbol, quantity]) => ({ symbol, quantity }));
+    .map(([symbol, quantity]) => ({
+      symbol,
+      // quantities have at most 6 decimals — rounding off float dust makes a
+      // fully sold position reach exactly zero and disappear
+      quantity: Math.round(quantity * 1e6) / 1e6,
+    }))
+    .filter(({ quantity }) => quantity > 0);
 }
 
 export const FEE_RATE = 0.001;
@@ -43,6 +48,32 @@ export function weightedAverageEntry(
     0,
   );
   return totalCost / totalQty;
+}
+
+/**
+ * Average entry of the currently open position, replaying trades in order
+ * (TRADE-2/5): buys fold in their fee-inclusive cost, sells leave the average
+ * unchanged, and a position that reaches zero forgets its average.
+ */
+export function positionAverageEntry(trades: Trade[]): number {
+  let quantity = 0;
+  let avgEntry = 0;
+
+  for (const trade of trades) {
+    if (isBuy(trade.side)) {
+      const cost = quantity * avgEntry + buyCost(trade.quantity, trade.price);
+      quantity += trade.quantity;
+      avgEntry = cost / quantity;
+    } else {
+      quantity -= trade.quantity;
+      if (quantity <= 1e-9) {
+        quantity = 0;
+        avgEntry = 0;
+      }
+    }
+  }
+
+  return quantity > 0 ? avgEntry : 0;
 }
 
 export function realizedPnL(

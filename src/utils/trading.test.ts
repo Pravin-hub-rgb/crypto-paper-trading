@@ -2,10 +2,32 @@ import { describe, expect, it } from "vitest";
 import {
   buyCost,
   feeFor,
+  getPositions,
+  positionAverageEntry,
   realizedPnL,
+  round2,
   sellProceeds,
   weightedAverageEntry,
 } from "./trading";
+import type { Trade } from "../types/trading";
+
+const trade = (
+  id: string,
+  side: "BUY" | "SELL",
+  quantity: number,
+  price: number,
+  realizedPnLValue: number | null = null,
+): Trade => ({
+  id,
+  traderId: "t1",
+  symbol: "ETHUSDT",
+  side,
+  quantity,
+  price,
+  fee: feeFor(quantity * price),
+  timestamp: "2026-12-25T00:00:00Z",
+  realizedPnL: realizedPnLValue,
+});
 
 describe("money functions (doc 02 section 5/6 worked example)", () => {
   it("matches the worked example: buy 2 ETH @ 3000, buy 1 ETH @ 3300, sell 1 ETH @ 3500", () => {
@@ -36,5 +58,53 @@ describe("money functions (doc 02 section 5/6 worked example)", () => {
     expect(feeFor(3500)).toBeCloseTo(3.5, 10);
     expect(buyCost(2, 3000)).toBe(6006);
     expect(sellProceeds(1, 3500)).toBeCloseTo(3496.5, 1);
+  });
+});
+
+describe("positionAverageEntry (TR-9)", () => {
+  it("matches the worked example: sells leave the average entry unchanged", () => {
+    const trades = [
+      trade("1", "BUY", 2, 3000),
+      trade("2", "BUY", 1, 3300),
+      trade("3", "SELL", 1, 3500, 393.4),
+    ];
+
+    expect(round2(positionAverageEntry(trades))).toBe(3103.1);
+    expect(getPositions(trades)).toEqual([{ symbol: "ETHUSDT", quantity: 2 }]);
+  });
+
+  it("blends a re-buy after a partial sell off the remaining average", () => {
+    const trades = [
+      trade("1", "BUY", 2, 3000), // cost 6,006
+      trade("2", "BUY", 1, 3300), // cost 3,303.30 → avg 3,103.10
+      trade("3", "SELL", 1, 3500, 393.4), // 1 ETH left, avg still 3,103.10
+      trade("4", "BUY", 1, 4000), // cost 4,004 → 3 ETH held
+    ];
+
+    // (2 × 3,103.10 + 4,004) / 3 = 3,403.40
+    expect(round2(positionAverageEntry(trades))).toBe(3403.4);
+    expect(getPositions(trades)).toEqual([{ symbol: "ETHUSDT", quantity: 3 }]);
+  });
+
+  it("forgets the average after a full exit; a later re-buy starts fresh", () => {
+    const closed = [trade("1", "BUY", 1, 3000), trade("2", "SELL", 1, 3500, 393.4)];
+    expect(positionAverageEntry(closed)).toBe(0);
+    expect(getPositions(closed)).toEqual([]);
+
+    const reopened = [...closed, trade("3", "BUY", 2, 4000)]; // cost 8,008
+    expect(positionAverageEntry(reopened)).toBeCloseTo(4004, 6);
+    expect(getPositions(reopened)).toEqual([{ symbol: "ETHUSDT", quantity: 2 }]);
+  });
+
+  it("rounds off float dust so a fully sold position reaches zero", () => {
+    const trades = [
+      trade("1", "BUY", 0.1, 3000),
+      trade("2", "BUY", 0.2, 3000),
+      trade("3", "SELL", 0.3, 3500, 0),
+    ];
+
+    // in raw floats 0.1 + 0.2 − 0.3 = 5.55e-17, which must not leave a ghost row
+    expect(getPositions(trades)).toEqual([]);
+    expect(positionAverageEntry(trades)).toBe(0);
   });
 });

@@ -2,10 +2,7 @@ import { useMemo } from "react";
 import { useShallow } from "zustand/shallow";
 import type { Symbol, Trade } from "../types/trading";
 import { useTradingStore } from "../store/useTradingStore";
-import {
-  getPositions,
-  weightedAverageEntry,
-} from "../utils/trading";
+import { getPositions, positionAverageEntry } from "../utils/trading";
 
 export interface PositionRow {
   symbol: Symbol;
@@ -86,11 +83,9 @@ export function usePortfolio(activeTraderId: string | null) {
     let totalHoldingsValue = 0;
     const positions: PositionRow[] = getPositions(traderTrades).map(
       (position) => {
-        const buys = traderTrades.filter(
-          (trade) =>
-            trade.symbol === position.symbol && trade.side === "BUY",
+        const avgEntry = positionAverageEntry(
+          traderTrades.filter((trade) => trade.symbol === position.symbol),
         );
-        const avgEntry = weightedAverageEntry(buys);
         const currentPrice = heldPrices[position.symbol] ?? null;
 
         const value =

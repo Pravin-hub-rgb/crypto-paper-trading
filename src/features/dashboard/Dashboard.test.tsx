@@ -18,6 +18,7 @@ beforeEach(() => {
     trades: SEED_TRADES,
     prices: {},
     selectedSymbol: "BTCUSDT",
+    tradeSide: "BUY",
   });
   useAuthStore.setState({ activeTraderId: "demo-1" });
   useToastStore.setState({ message: null });
@@ -34,7 +35,7 @@ const typeQuantity = (value: string) =>
   fireEvent.change(screen.getByLabelText(/Quantity/i), { target: { value } });
 
 const confirmButton = () =>
-  screen.getByRole("button", { name: /confirm order/i }) as HTMLButtonElement;
+  screen.getByRole("button", { name: /confirm (buy|sell)/i }) as HTMLButtonElement;
 
 describe("trade panel (TR-8)", () => {
   it("keeps Confirm disabled until the selected coin's price has loaded", () => {
@@ -91,6 +92,112 @@ describe("trade panel (TR-8)", () => {
     fireEvent.click(confirmButton());
 
     expect(screen.getByText("Quantity can have up to 6 decimal places.")).toBeTruthy();
+    expect(useTradingStore.getState().traders["demo-1"].cash).toBe(4187.2);
+    expect(useTradingStore.getState().trades).toHaveLength(SEED_TRADES.length);
+  });
+});
+
+describe("sell side UI (TR-9)", () => {
+  const sellTab = () =>
+    screen.getByRole("button", { name: "Sell" }) as HTMLButtonElement;
+
+  it("disables the Sell tab with a hint when the coin is not owned", () => {
+    render(<Dashboard />);
+    // default coin is BTC — demo-1 only holds ETH
+    expect(sellTab().disabled).toBe(true);
+    expect(screen.getByText("You don't own any BTC yet.")).toBeTruthy();
+
+    pickEth();
+    expect(sellTab().disabled).toBe(false);
+    expect(screen.queryByText("You don't own any ETH yet.")).toBeNull();
+  });
+
+  it("shows the holding, fee and proceeds; Max fills the held quantity", () => {
+    render(<Dashboard />);
+    pickEth();
+    setPrice("ETHUSDT", 3500);
+    fireEvent.click(sellTab());
+
+    expect(screen.getByText("Available: 2 ETH")).toBeTruthy();
+    typeQuantity("1");
+    expect(screen.getByText("fee (0.1%) 3.50")).toBeTruthy();
+    expect(screen.getByText("Total: 3,496.50")).toBeTruthy();
+    expect(screen.getByText("Est. realized P&L: +393.40")).toBeTruthy();
+    expect(confirmButton().textContent).toContain("Confirm sell");
+
+    fireEvent.click(screen.getByRole("button", { name: "Max" }));
+    expect((screen.getByLabelText(/Quantity/i) as HTMLInputElement).value).toBe("2");
+  });
+
+  it("sells part of a position through the store, raises cash and shows the toast", () => {
+    render(<Dashboard />);
+    pickEth();
+    setPrice("ETHUSDT", 3500);
+    fireEvent.click(sellTab());
+    typeQuantity("1");
+
+    fireEvent.click(confirmButton());
+
+    const state = useTradingStore.getState();
+    // 4,187.20 + (3,500 − 3.50) = 7,683.70
+    expect(state.traders["demo-1"].cash).toBe(7683.7);
+    expect(state.trades).toHaveLength(SEED_TRADES.length + 1);
+    expect(state.trades.at(-1)).toMatchObject({
+      traderId: "demo-1",
+      symbol: "ETHUSDT",
+      side: "SELL",
+      quantity: 1,
+      price: 3500,
+      fee: 3.5,
+      realizedPnL: 393.4,
+    });
+    expect((screen.getByLabelText(/Quantity/i) as HTMLInputElement).value).toBe("");
+    expect(screen.getByText("Available: 1 ETH")).toBeTruthy();
+    expect(useToastStore.getState().message).toBe("Sold 1 ETH @ 3,500.00");
+  });
+
+  it("sells everything with Max, hides the position and returns to Buy", () => {
+    render(<Dashboard />);
+    pickEth();
+    setPrice("ETHUSDT", 3500);
+    fireEvent.click(sellTab());
+    fireEvent.click(screen.getByRole("button", { name: "Max" }));
+
+    fireEvent.click(confirmButton());
+
+    // 4,187.20 + (7,000 − 7.00) = 11,180.20
+    expect(useTradingStore.getState().traders["demo-1"].cash).toBe(11180.2);
+    expect(useTradingStore.getState().trades.at(-1)).toMatchObject({
+      side: "SELL",
+      quantity: 2,
+      realizedPnL: 786.8, // 6,993 − 2 × 3,103.10
+    });
+    expect(sellTab().disabled).toBe(true);
+    expect(screen.getByText("You don't own any ETH yet.")).toBeTruthy();
+    expect(confirmButton().textContent).toContain("Confirm buy");
+    expect(useToastStore.getState().message).toBe("Sold 2 ETH @ 3,500.00");
+  });
+
+  it("keeps Confirm sell disabled until the price has loaded", () => {
+    render(<Dashboard />);
+    pickEth();
+    fireEvent.click(sellTab());
+    expect(confirmButton().disabled).toBe(true);
+
+    setPrice("ETHUSDT", 3500);
+    expect(confirmButton().disabled).toBe(false);
+  });
+
+  it("rejects overselling inline without changing cash or trades", () => {
+    render(<Dashboard />);
+    pickEth();
+    setPrice("ETHUSDT", 3500);
+    fireEvent.click(sellTab());
+    typeQuantity("3");
+
+    fireEvent.click(confirmButton());
+
+    expect(screen.getByText("You can only sell up to 2 ETH.")).toBeTruthy();
     expect(useTradingStore.getState().traders["demo-1"].cash).toBe(4187.2);
     expect(useTradingStore.getState().trades).toHaveLength(SEED_TRADES.length);
   });

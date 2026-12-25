@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useTradingStore } from "../../store/useTradingStore";
 import { usePortfolio, type PositionRow } from "../../hooks/usePortfolio";
@@ -103,7 +104,8 @@ export default function Portfolio() {
                       <th className="py-2 pr-4 font-medium">Current price</th>
                       <th className="py-2 pr-4 font-medium">Value</th>
                       <th className="py-2 pr-4 font-medium">Unrealized P&L</th>
-                      <th className="py-2 font-medium">P&L %</th>
+                      <th className="py-2 pr-4 font-medium">P&L %</th>
+                      <th className="py-2 font-medium">Action</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -158,6 +160,8 @@ function WelcomeNote({ onDismiss }: { onDismiss: () => void }) {
 
 function PositionCells({ row }: { row: PositionRow }) {
   const pending = row.currentPrice === null;
+  const setSelectedSymbol = useTradingStore((state) => state.setSelectedSymbol);
+  const setTradeSide = useTradingStore((state) => state.setTradeSide);
 
   return (
     <tr className="border-b border-black/5 last:border-0 dark:border-white/5">
@@ -176,9 +180,23 @@ function PositionCells({ row }: { row: PositionRow }) {
         {pending ? "—" : signedMoney(row.unrealizedPnl!)}
       </td>
       <td
-        className={`py-2 tabular-nums ${pending ? "opacity-50" : pnlColour(row.unrealizedPnlPct!)}`}
+        className={`py-2 pr-4 tabular-nums ${pending ? "opacity-50" : pnlColour(row.unrealizedPnlPct!)}`}
       >
         {pending ? "—" : pct(row.unrealizedPnlPct!)}
+      </td>
+      <td className="py-2">
+        {/* TR-9: picks the coin and opens the Sell side of the trade panel */}
+        <Link
+          to="/"
+          aria-label={`Sell ${shortName(row.symbol)}`}
+          onClick={() => {
+            setSelectedSymbol(row.symbol);
+            setTradeSide("SELL");
+          }}
+          className="inline-block rounded-md bg-black/5 px-2.5 py-1 text-xs font-medium transition hover:bg-black/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 dark:bg-white/10 dark:hover:bg-white/15"
+        >
+          Sell
+        </Link>
       </td>
     </tr>
   );

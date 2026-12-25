@@ -1,9 +1,17 @@
 import { create } from "zustand";
-import type { Symbol, Trade, Trader } from "../types/trading";
+import type { Side, Symbol, Trade, Trader } from "../types/trading";
 import { SEED_TRADERS } from "../data/seedTraders";
 import { persist } from "zustand/middleware";
 import { SEED_TRADES } from "../data/seedTrades";
-import { buyCost, feeFor, round2 } from "../utils/trading";
+import {
+  buyCost,
+  feeFor,
+  getPositions,
+  positionAverageEntry,
+  realizedPnL,
+  round2,
+  sellProceeds,
+} from "../utils/trading";
 import { useAuthStore } from "./useAuthStore";
 
 export type Price = {
@@ -14,6 +22,18 @@ type RegisterResult =
   | { ok: true; trader: Trader }
   | { ok: false; field: "username" | "nickname"; error: string };
 type BuyResult = { ok: true; trade: Trade } | { ok: false; error: string };
+type SellResult = { ok: true; trade: Trade } | { ok: false; error: string };
+
+/** TRADE-4: quantity rules shared by buy and sell — returns an error or null. */
+function quantityError(quantity: number): string | null {
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    return "Quantity must be a positive number.";
+  }
+  if (!/^\d+(\.\d{1,6})?$/.test(String(quantity))) {
+    return "Quantity can have up to 6 decimal places.";
+  }
+  return null;
+}
 
 /** The shape we save: live data (prices, connection) never goes in here. */
 type PersistedState = { traders: Record<string, Trader>; trades: Trade[] };
@@ -67,6 +87,9 @@ type TradingState = {
   /** Which coin the trade panel is showing — in-memory only, never persisted. */
   selectedSymbol: Symbol;
   setSelectedSymbol: (symbol: Symbol) => void;
+  /** Which side (Buy/Sell) the trade panel is showing — in-memory only. */
+  tradeSide: Side;
+  setTradeSide: (side: Side) => void;
   traders: Record<string, Trader>;
   trades: Trade[];
   addTrader: () => void;
@@ -85,6 +108,12 @@ type TradingState = {
    * market buy at the latest live price, fee included in the cash deduction.
    */
   buy: (symbol: Symbol, quantity: number) => BuyResult;
+  /**
+   * TRADE-2/4/6/7/9 — the sell gatekeeper: validates the order against the
+   * quantity owned, computes proceeds and realized P&L, raises cash and
+   * appends a SELL trade. Average entry comes from history, never edited.
+   */
+  sell: (symbol: Symbol, quantity: number) => SellResult;
 };
 
 export const useTradingStore = create<TradingState>()(
@@ -101,6 +130,8 @@ export const useTradingStore = create<TradingState>()(
         })),
       selectedSymbol: "BTCUSDT", // first coin in COINS
       setSelectedSymbol: (symbol) => set({ selectedSymbol: symbol }),
+      tradeSide: "BUY",
+      setTradeSide: (side) => set({ tradeSide: side }),
       trades: SEED_TRADES,
       addTrader: () =>
         set((state) => {
@@ -188,15 +219,8 @@ export const useTradingStore = create<TradingState>()(
         }
 
         // TRADE-4: positive quantity, at most 6 decimals
-        if (!Number.isFinite(quantity) || quantity <= 0) {
-          return { ok: false, error: "Quantity must be a positive number." };
-        }
-        if (!/^\d+(\.\d{1,6})?$/.test(String(quantity))) {
-          return {
-            ok: false,
-            error: "Quantity can have up to 6 decimal places.",
-          };
-        }
+        const qtyError = quantityError(quantity);
+        if (qtyError) return { ok: false, error: qtyError };
 
         const orderValue = quantity * price;
         if (orderValue < 1) {
@@ -225,6 +249,74 @@ export const useTradingStore = create<TradingState>()(
           traders: {
             ...state.traders,
             [trader.id]: { ...trader, cash: round2(trader.cash - cost) },
+          },
+          trades: [...state.trades, trade],
+        }));
+
+        return { ok: true, trade };
+      },
+      sell: (symbol, quantity) => {
+        // who is selling? (same auth read as buy — inside the action)
+        const traderId = useAuthStore.getState().activeTraderId;
+        const trader = traderId ? get().traders[traderId] : undefined;
+        if (!trader) return { ok: false, error: "Log in first." };
+
+        // TRADE-9: execute at the latest live price at the moment of confirming
+        const price = get().prices[symbol]?.price;
+        if (price === undefined) {
+          return { ok: false, error: "Price not loaded yet." };
+        }
+
+        // TRADE-4: positive quantity, at most 6 decimals, order >= $1
+        const qtyError = quantityError(quantity);
+        if (qtyError) return { ok: false, error: qtyError };
+
+        const orderValue = quantity * price;
+        if (orderValue < 1) {
+          return { ok: false, error: "Minimum order value is $1." };
+        }
+
+        // TRADE-2: only sell a coin the trader owns, never more than they hold
+        const shortName = symbol.replace("USDT", "");
+        const traderTrades = get().trades.filter(
+          (trade) => trade.traderId === trader.id && trade.symbol === symbol,
+        );
+        const held =
+          getPositions(traderTrades).find(
+            (position) => position.symbol === symbol,
+          )?.quantity ?? 0;
+        if (held === 0) {
+          return { ok: false, error: `You don't own any ${shortName} yet.` };
+        }
+        if (quantity > held) {
+          return {
+            ok: false,
+            error: `You can only sell up to ${held} ${shortName}.`,
+          };
+        }
+
+        // TRADE-7: the 0.1% fee lowers what reaches cash
+        const proceeds = round2(sellProceeds(quantity, price));
+        // sells never change the average entry — it is derived from history
+        const avgEntry = positionAverageEntry(traderTrades);
+        const realized = round2(realizedPnL(quantity, price, avgEntry));
+
+        const trade: Trade = {
+          id: crypto.randomUUID(),
+          traderId: trader.id,
+          symbol,
+          side: "SELL",
+          quantity,
+          price,
+          fee: round2(feeFor(orderValue)),
+          timestamp: new Date().toISOString(),
+          realizedPnL: realized,
+        };
+
+        set((state) => ({
+          traders: {
+            ...state.traders,
+            [trader.id]: { ...trader, cash: round2(trader.cash + proceeds) },
           },
           trades: [...state.trades, trade],
         }));

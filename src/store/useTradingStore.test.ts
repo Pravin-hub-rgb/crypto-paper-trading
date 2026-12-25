@@ -3,7 +3,12 @@ import { migratePersisted, useTradingStore } from "./useTradingStore";
 import { useAuthStore } from "./useAuthStore";
 import { SEED_TRADERS } from "../data/seedTraders";
 import { SEED_TRADES } from "../data/seedTrades";
-import { round2, weightedAverageEntry } from "../utils/trading";
+import {
+  getPositions,
+  positionAverageEntry,
+  round2,
+  weightedAverageEntry,
+} from "../utils/trading";
 import type { Symbol } from "../types/trading";
 
 const STORAGE_KEY = "trading-store";
@@ -458,5 +463,183 @@ describe("buy (TR-8)", () => {
     });
     expect(stored.state.traders["demo-1"].cash).toBe(2535.55);
     expect(stored.state).not.toHaveProperty("prices");
+  });
+});
+
+describe("sell (TR-9)", () => {
+  const setEthPrice = (price: number) =>
+    getState().updatePrice("ETHUSDT", price, 0);
+
+  const ethAvgEntry = (traderId: string) =>
+    positionAverageEntry(
+      getState().trades.filter(
+        (trade) => trade.traderId === traderId && trade.symbol === "ETHUSDT",
+      ),
+    );
+
+  it("rejects when nobody is logged in, leaving cash and trades unchanged", () => {
+    setEthPrice(3500);
+    const cash = getState().traders["demo-1"].cash;
+    const count = getState().trades.length;
+
+    const result = getState().sell("ETHUSDT", 1);
+
+    expect(result.ok).toBe(false);
+    expect(getState().traders["demo-1"].cash).toBe(cash);
+    expect(getState().trades).toHaveLength(count);
+  });
+
+  it("rejects while the price has not loaded, leaving cash and trades unchanged", () => {
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+    const cash = getState().traders["demo-1"].cash;
+    const count = getState().trades.length;
+
+    const result = getState().sell("ETHUSDT", 1);
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatch(/price/i);
+    expect(getState().traders["demo-1"].cash).toBe(cash);
+    expect(getState().trades).toHaveLength(count);
+  });
+
+  it("rejects every invalid order without touching cash or trades", () => {
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+    setEthPrice(3500);
+    getState().updatePrice("BTCUSDT", 60000, 0);
+    const cash = getState().traders["demo-1"].cash;
+    const count = getState().trades.length;
+
+    const cases: [Symbol, number][] = [
+      ["ETHUSDT", 0], // not positive
+      ["ETHUSDT", -1], // negative
+      ["ETHUSDT", Number.NaN], // not finite
+      ["ETHUSDT", Number.POSITIVE_INFINITY], // not finite
+      ["ETHUSDT", 0.0000001], // 7 decimals
+      ["ETHUSDT", 0.00001], // $0.035 — under the $1 minimum
+      ["BTCUSDT", 1], // not owned
+      ["ETHUSDT", 3], // overselling: demo-1 only holds 2 ETH
+    ];
+
+    for (const [symbol, quantity] of cases) {
+      expect(getState().sell(symbol, quantity).ok).toBe(false);
+    }
+
+    expect(getState().traders["demo-1"].cash).toBe(cash);
+    expect(getState().trades).toHaveLength(count);
+  });
+
+  it("sells part of a position: raises cash by proceeds, realized P&L +393.40, avg entry unchanged", () => {
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+    setEthPrice(3500);
+
+    const result = getState().sell("ETHUSDT", 1);
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.trade).toMatchObject({
+        traderId: "demo-1",
+        symbol: "ETHUSDT",
+        side: "SELL",
+        quantity: 1,
+        price: 3500,
+        fee: 3.5, // 0.1% of 3,500
+        realizedPnL: 393.4, // 3,496.50 − 1 × 3,103.10
+      });
+      expect(result.trade.id).not.toMatch(/^t-\d+$/);
+      expect(getState().trades.at(-1)).toEqual(result.trade);
+    }
+    // cash 4,187.20 + 3,496.50
+    expect(getState().traders["demo-1"].cash).toBe(7683.7);
+    expect(getState().trades).toHaveLength(SEED_TRADES.length + 1);
+
+    // position shrinks to 1 ETH, average entry is still 3,103.10
+    const mine = getState().trades.filter((t) => t.traderId === "demo-1");
+    expect(getPositions(mine)).toEqual([{ symbol: "ETHUSDT", quantity: 1 }]);
+    expect(round2(ethAvgEntry("demo-1"))).toBe(3103.1);
+  });
+
+  it("sells the whole position: it disappears and the avg entry is forgotten", () => {
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+    setEthPrice(3500);
+
+    const result = getState().sell("ETHUSDT", 2);
+
+    expect(result.ok).toBe(true);
+    // cash 4,187.20 + (7,000 − 7.00)
+    expect(getState().traders["demo-1"].cash).toBe(11180.2);
+    if (result.ok) {
+      expect(result.trade.realizedPnL).toBe(786.8); // 6,993 − 2 × 3,103.10
+    }
+    const mine = getState().trades.filter((t) => t.traderId === "demo-1");
+    expect(getPositions(mine)).toEqual([]);
+    expect(ethAvgEntry("demo-1")).toBe(0);
+
+    // and selling again is now rejected — nothing is owned any more
+    const again = getState().sell("ETHUSDT", 1);
+    expect(again.ok).toBe(false);
+    if (!again.ok) expect(again.error).toMatch(/don't own any ETH/i);
+    expect(getState().traders["demo-1"].cash).toBe(11180.2);
+  });
+
+  it("reproduces the doc 02 worked example end to end from a fresh account", () => {
+    const registered = getState().registerTrader({
+      username: "worked_example",
+      password: "secret",
+      nickname: "WorkedExample",
+    });
+    expect(registered.ok).toBe(true);
+    if (!registered.ok) return;
+    const traderId = registered.trader.id;
+    useAuthStore.setState({ activeTraderId: traderId });
+    const cash = () => getState().traders[traderId].cash;
+
+    setEthPrice(3000);
+    expect(getState().buy("ETHUSDT", 2).ok).toBe(true); // 6,000 + 6.00
+    expect(cash()).toBe(3994);
+
+    setEthPrice(3300);
+    expect(getState().buy("ETHUSDT", 1).ok).toBe(true); // 3,300 + 3.30
+    expect(cash()).toBe(690.7);
+    expect(round2(ethAvgEntry(traderId))).toBe(3103.1);
+
+    setEthPrice(3500);
+    const sold = getState().sell("ETHUSDT", 1);
+    expect(sold.ok).toBe(true);
+    if (sold.ok) expect(sold.trade.realizedPnL).toBe(393.4);
+    expect(cash()).toBe(4187.2);
+
+    // 2 ETH left at the same average entry
+    const mine = getState().trades.filter((t) => t.traderId === traderId);
+    expect(getPositions(mine)).toEqual([{ symbol: "ETHUSDT", quantity: 2 }]);
+    expect(round2(ethAvgEntry(traderId))).toBe(3103.1);
+  });
+
+  it("writes the sold trade to localStorage so it survives a refresh", () => {
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+    setEthPrice(3500);
+
+    expect(getState().sell("ETHUSDT", 1).ok).toBe(true);
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
+    expect(stored.version).toBe(5);
+    expect(stored.state.trades.at(-1)).toMatchObject({
+      traderId: "demo-1",
+      symbol: "ETHUSDT",
+      side: "SELL",
+      quantity: 1,
+      price: 3500,
+      realizedPnL: 393.4,
+    });
+    expect(stored.state.traders["demo-1"].cash).toBe(7683.7);
+    expect(stored.state).not.toHaveProperty("prices");
+  });
+
+  it("keeps tradeSide out of localStorage (in-memory only)", () => {
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+    getState().setTradeSide("SELL");
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
+    expect(stored.state).not.toHaveProperty("tradeSide");
+    expect(stored.state).not.toHaveProperty("selectedSymbol");
   });
 });

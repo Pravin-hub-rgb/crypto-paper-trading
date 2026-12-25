@@ -17,6 +17,8 @@ beforeEach(() => {
     traders: { ...SEED_TRADERS },
     trades: SEED_TRADES,
     prices: {},
+    selectedSymbol: "BTCUSDT",
+    tradeSide: "BUY",
   });
   // demo-6 has no trades; demo-1 has the worked example
   useAuthStore.setState({ activeTraderId: "demo-6" });
@@ -79,5 +81,17 @@ describe("welcome note (EMP-4)", () => {
     useAuthStore.setState({ activeTraderId: "demo-7" });
     renderPortfolio();
     expect(screen.getByLabelText("Welcome")).toBeTruthy();
+  });
+});
+
+describe("sell action on positions (TR-9)", () => {
+  it("Sell selects that coin and opens the Sell side of the trade panel", () => {
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+    renderPortfolio();
+
+    fireEvent.click(screen.getByRole("link", { name: "Sell ETH" }));
+
+    expect(useTradingStore.getState().selectedSymbol).toBe("ETHUSDT");
+    expect(useTradingStore.getState().tradeSide).toBe("SELL");
   });
 });
