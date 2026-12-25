@@ -1,0 +1,83 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import Portfolio from "./Portfolio";
+import { useAuthStore } from "../../store/useAuthStore";
+import { useTradingStore } from "../../store/useTradingStore";
+import { SEED_TRADERS } from "../../data/seedTraders";
+import { SEED_TRADES } from "../../data/seedTrades";
+
+// vitest runs without globals, so RTL cannot register its own auto-cleanup
+afterEach(() => {
+  cleanup();
+});
+
+beforeEach(() => {
+  useTradingStore.setState({
+    traders: { ...SEED_TRADERS },
+    trades: SEED_TRADES,
+    prices: {},
+  });
+  // demo-6 has no trades; demo-1 has the worked example
+  useAuthStore.setState({ activeTraderId: "demo-6" });
+});
+
+function renderPortfolio() {
+  return render(
+    <MemoryRouter>
+      <Portfolio />
+    </MemoryRouter>,
+  );
+}
+
+describe("empty portfolio (EMP-1)", () => {
+  it("shows the first-use message with a way to make a trade", () => {
+    renderPortfolio();
+
+    expect(
+      screen.getByText("No trades yet. Pick a coin and make your first buy."),
+    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Make your first trade" })).toBeTruthy();
+  });
+
+  it("is replaced by the real portfolio once the trader has trades", () => {
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+    renderPortfolio();
+
+    expect(
+      screen.queryByText("No trades yet. Pick a coin and make your first buy."),
+    ).toBeNull();
+    expect(screen.getByText("Cash")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Open positions" })).toBeTruthy();
+  });
+});
+
+describe("welcome note (EMP-4)", () => {
+  it("shows on first visit and never returns after dismissal", () => {
+    const { unmount } = renderPortfolio();
+
+    expect(screen.getByLabelText("Welcome")).toBeTruthy();
+    expect(screen.getByText(/All the money here is fake/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Got it" }));
+    expect(screen.queryByLabelText("Welcome")).toBeNull();
+    expect(
+      useTradingStore.getState().traders["demo-6"].settings.welcomeDismissed,
+    ).toBe(true);
+
+    // "refresh" — a fresh mount reads the same store: still gone
+    unmount();
+    renderPortfolio();
+    expect(screen.queryByLabelText("Welcome")).toBeNull();
+  });
+
+  it("is per trader: dismissing it does not hide it for others", () => {
+    renderPortfolio();
+    fireEvent.click(screen.getByRole("button", { name: "Got it" }));
+    cleanup();
+
+    useAuthStore.setState({ activeTraderId: "demo-7" });
+    renderPortfolio();
+    expect(screen.getByLabelText("Welcome")).toBeTruthy();
+  });
+});
