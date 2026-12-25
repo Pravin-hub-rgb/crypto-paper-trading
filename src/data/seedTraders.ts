@@ -1,4 +1,5 @@
 import type { Trader } from '../types/trading'
+import { SEED_CASH } from './seedTrades'
 
 const NICKNAMES = [
   'Trader A',
@@ -39,7 +40,7 @@ const seedList: Trader[] = NICKNAMES.map((nickname, index) => {
     password: 'demo123',
     nickname,
     joinedAt: JOIN_START + index * ONE_DAY,
-    cash: 10000,
+    cash: SEED_CASH[`demo-${index + 1}`] ?? 10000,
     isDemo: true,
   }
 })
