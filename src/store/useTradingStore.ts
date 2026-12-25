@@ -20,6 +20,7 @@ type PersistedState = { traders: Record<string, Trader>; trades: Trade[] };
  * - demo traders    → re-synced from the current seeds, so their cash always
  *                     matches SEED_TRADES (see seedCash.test)
  * - user-created traders → untouched, they have no trades
+ * - every trader    → gains `settings` (v5), keeping any flag already set
  *
  * Seed trades are regenerated whenever the seed data changes (that is why the
  * persist version gets bumped with it). Seeds have ids `t-1…t-N`; any trade with
@@ -32,8 +33,22 @@ export function migratePersisted(persisted: unknown): PersistedState {
   const old = (persisted ?? {}) as Partial<PersistedState>;
   const traders = { ...(old.traders ?? {}) };
 
+  // flags already set by the user — the seed spread below would overwrite them
+  const previouslyDismissed = new Set(
+    Object.entries(old.traders ?? {})
+      .filter(([, trader]) => trader.settings?.welcomeDismissed)
+      .map(([id]) => id),
+  );
+
   for (const [id, seed] of Object.entries(SEED_TRADERS)) {
     traders[id] = { ...traders[id], ...seed };
+  }
+
+  for (const [id, trader] of Object.entries(traders)) {
+    traders[id] = {
+      ...trader,
+      settings: { welcomeDismissed: previouslyDismissed.has(id) },
+    };
   }
 
   const userTrades = (old.trades ?? []).filter(
@@ -57,6 +72,8 @@ type TradingState = {
     password: string;
     nickname: string;
   }) => RegisterResult;
+  /** EMP-4: hides the welcome note for good (persisted with the trader). */
+  dismissWelcome: (traderId: string) => void;
 };
 
 export const useTradingStore = create<TradingState>()(
@@ -83,6 +100,7 @@ export const useTradingStore = create<TradingState>()(
             cash: 10000,
             joinedAt: Date.now(),
             isDemo: false,
+            settings: { welcomeDismissed: false },
           };
           return { traders: { ...state.traders, [id]: newTrader } };
         }),
@@ -123,11 +141,25 @@ export const useTradingStore = create<TradingState>()(
           cash: 10000,
           joinedAt: Date.now(),
           isDemo: false,
+          settings: { welcomeDismissed: false },
         };
         set((state) => ({
           traders: { ...state.traders, [id]: newTrader },
         }));
         return { ok: true, trader: newTrader };
+      },
+      dismissWelcome: (traderId) => {
+        const trader = get().traders[traderId];
+        if (!trader) return;
+        set((state) => ({
+          traders: {
+            ...state.traders,
+            [traderId]: {
+              ...trader,
+              settings: { ...trader.settings, welcomeDismissed: true },
+            },
+          },
+        }));
       },
     }),
     {
@@ -136,7 +168,7 @@ export const useTradingStore = create<TradingState>()(
         traders: state.traders,
         trades: state.trades,
       }),
-      version: 4,
+      version: 5,
       migrate: (persisted) => migratePersisted(persisted),
     },
   ),

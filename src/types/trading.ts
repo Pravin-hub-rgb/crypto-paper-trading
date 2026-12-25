@@ -8,6 +8,11 @@ export type Symbol =
   | "XRPUSDT"
   | "DOGEUSDT";
 
+export type TraderSettings = {
+  /** EMP-4: the welcome note is dismissed once and never returns */
+  welcomeDismissed: boolean;
+};
+
 export type Trader = {
   id: string;
   username: string;
@@ -16,6 +21,7 @@ export type Trader = {
   cash: number;
   joinedAt: number;
   isDemo: boolean;
+  settings: TraderSettings;
 };
 
 export type Side = "BUY" | "SELL";

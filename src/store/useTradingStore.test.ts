@@ -57,6 +57,7 @@ describe("seeded traders", () => {
     for (const trader of traders) {
       expect(trader.isDemo).toBe(true);
       expect(trader.cash).toBeGreaterThan(0);
+      expect(trader.settings).toEqual({ welcomeDismissed: false });
     }
 
     // worked-example anchor (doc 02, section 6)
@@ -156,8 +157,35 @@ describe("registerTrader", () => {
         nickname: "NewTrader",
         cash: 10000,
         isDemo: false,
+        settings: { welcomeDismissed: false },
       });
+      // and starts with no trades of their own
+      expect(
+        getState().trades.some((trade) => trade.traderId === res.trader.id),
+      ).toBe(false);
     }
+  });
+});
+
+describe("dismissWelcome (EMP-4)", () => {
+  it("marks the welcome note dismissed for that trader only", () => {
+    getState().dismissWelcome("demo-1");
+
+    expect(getState().traders["demo-1"].settings.welcomeDismissed).toBe(true);
+    expect(getState().traders["demo-2"].settings.welcomeDismissed).toBe(false);
+  });
+
+  it("persists the flag with the trader", () => {
+    getState().dismissWelcome("demo-2");
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
+    expect(stored.state.traders["demo-2"].settings.welcomeDismissed).toBe(true);
+  });
+
+  it("ignores an unknown trader id", () => {
+    getState().dismissWelcome("does-not-exist");
+
+    expect(Object.keys(getState().traders)).toHaveLength(25);
   });
 });
 
@@ -192,7 +220,7 @@ describe("persistence (partialize)", () => {
     useTradingStore.setState((state) => ({ trades: [...state.trades, newTrade] }));
 
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
-    expect(stored.version).toBe(4);
+    expect(stored.version).toBe(5);
     expect(stored.state.trades).toHaveLength(SEED_TRADES.length + 1);
     expect(stored.state.trades).toContainEqual(newTrade);
     // live prices still never written
@@ -200,7 +228,7 @@ describe("persistence (partialize)", () => {
   });
 });
 
-describe("migratePersisted (old persisted data → v4)", () => {
+describe("migratePersisted (old persisted data → v5)", () => {
   it("fills in trades when the old payload only had traders", () => {
     const oldPayload = { traders: SEED_TRADERS };
 
@@ -220,7 +248,7 @@ describe("migratePersisted (old persisted data → v4)", () => {
     expect(result.traders["demo-1"].cash).toBe(4187.2);
   });
 
-  it("keeps user-created traders as they are", () => {
+  it("keeps user-created traders, only adding the new settings field", () => {
     const mine = {
       id: "user-1",
       username: "me",
@@ -234,8 +262,25 @@ describe("migratePersisted (old persisted data → v4)", () => {
 
     const result = migratePersisted(oldPayload);
 
-    expect(result.traders["user-1"]).toEqual(mine);
+    expect(result.traders["user-1"]).toEqual({
+      ...mine,
+      settings: { welcomeDismissed: false },
+    });
     expect(result.trades).toEqual(SEED_TRADES);
+  });
+
+  it("keeps a welcome note that was already dismissed", () => {
+    const result = migratePersisted({
+      traders: {
+        ...SEED_TRADERS,
+        "demo-1": {
+          ...SEED_TRADERS["demo-1"],
+          settings: { welcomeDismissed: true },
+        },
+      },
+    });
+
+    expect(result.traders["demo-1"].settings.welcomeDismissed).toBe(true);
   });
 
   it("handles a missing payload (fresh install)", () => {
