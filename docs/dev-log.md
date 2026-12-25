@@ -114,3 +114,20 @@ One entry per ticket (or whenever something goes wrong or is learned). Newest at
 **Notes:** best trade = worst trade for demo-1 is *correct* (only one sell) — they separate for traders with 2+ sells. The Sell button on position rows was deliberately left out (TR-9), as was the `EmptyState` component (TR-7).
 
 **Tests:** 16 new — `utils/trading.test.ts` (money functions incl. the worked example), `utils/seedCash.test.ts` (every trader's cash replays their trades), `hooks/usePortfolio.test.tsx` (re-render counts + equity tracking), `data/seedTrades.test.ts` (generation, no overselling, cash direction, determinism), plus persistence/migrate cases. **48 total, all passing**; build clean; lint has only the known TR-2 `useBinanceWebSocket` warning.
+
+---
+
+## 2026-12-24 — TR-7: Sign up and land on an empty portfolio
+
+**What was built:** `signupSchema` (username 3–20, password 6+, nickname 3–16 letters/numbers/underscore) in its own module; automatic login after sign-up (`logInAsTrader` + navigate to `/portfolio`); `Trader.settings.welcomeDismissed` (new persisted field → **version 5** + migrate) with a `dismissWelcome` action; the reusable `EmptyState` component (EMP-1 first use); the dismissible welcome note (EMP-4); a shared `AuthTabs` "Log in / Sign up" tab row on both auth pages.
+
+**Problems found and fixed:**
+
+1. **Test renders stacking** — React Testing Library only auto-cleans when vitest globals are on, which this project doesn't use; the second test found two "Sign up" buttons and a stale "portfolio page". Explicit `afterEach(cleanup)` in both new test files. (Twice: I first imported `afterEach` *from* `@testing-library/react` — it lives in `vitest`.)
+2. **Fast-refresh warning** — exporting `signupSchema` from the component file made oxlint complain (`only-export-components`). Moved the schema to `signupSchema.ts`, which also gives the tests a pure module to import.
+3. **Migrate clobbered the dismissed flag** — the seed re-sync spread `SEED_TRADERS` over stored traders *after* reading them, so a user who had dismissed the note got it back. The migrate now snapshots dismissed ids first, then applies seeds, then fills `settings`. The naive `{ welcomeDismissed: false, ...trader.settings }` also tripped TS2783 (explicit key always overwritten) — both fixed together, with a regression test.
+4. **`getByText("Open positions")` matched twice** — the summary card and the table section share the label; the test queries the section by role/accessible name instead.
+
+**Decisions:** the spec's "sign-up tab on the login page" is implemented as a shared tab row navigating between the `/login` and `/signup` routes (same look, no form nesting); the welcome note lives on the portfolio page because the ticket's flow is "land on 'No trades yet', read the welcome note"; its Settings-reset sentence is future truth until TR-15 adds the button.
+
+**Tests:** 16 new — `features/auth/signup.test.tsx` (5 schema rule tests + 3 screen tests: auto-login lands on the portfolio with 10,000 cash and no trades, taken username shows a message without logging in, invalid password stays put), `features/portfolio/Portfolio.test.tsx` (EMP-1 message + action, replaced once trades exist, EMP-4 dismiss → persists → stays gone after remount, dismissal is per-trader), plus `dismissWelcome` and migrate-flag cases in the store tests. **64 total, all passing**; build clean; lint has only the known TR-2 warning.
