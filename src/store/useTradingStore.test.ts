@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { migratePersisted, useTradingStore } from "./useTradingStore";
+import { useAuthStore } from "./useAuthStore";
 import { SEED_TRADERS } from "../data/seedTraders";
 import { SEED_TRADES } from "../data/seedTrades";
+import { round2, weightedAverageEntry } from "../utils/trading";
+import type { Symbol } from "../types/trading";
 
 const STORAGE_KEY = "trading-store";
 
@@ -9,6 +12,7 @@ const getState = () => useTradingStore.getState();
 
 beforeEach(() => {
   useTradingStore.setState({ traders: SEED_TRADERS, trades: SEED_TRADES, prices: {} });
+  useAuthStore.setState({ activeTraderId: null });
 });
 
 describe("selectTraderById", () => {
@@ -324,5 +328,135 @@ describe("migratePersisted (old persisted data → v5)", () => {
     expect(result.trades).toHaveLength(SEED_TRADES.length + 1);
     expect(result.trades).toContainEqual(myTrade);
     expect(result.trades).toContainEqual(SEED_TRADES[SEED_TRADES.length - 1]);
+  });
+});
+
+describe("buy (TR-8)", () => {
+  const setEthPrice = (price: number) =>
+    getState().updatePrice("ETHUSDT", price, 0);
+
+  it("rejects when nobody is logged in, leaving cash and trades unchanged", () => {
+    setEthPrice(3300);
+    const cash = getState().traders["demo-1"].cash;
+    const count = getState().trades.length;
+
+    const result = getState().buy("ETHUSDT", 0.5);
+
+    expect(result.ok).toBe(false);
+    expect(getState().traders["demo-1"].cash).toBe(cash);
+    expect(getState().trades).toHaveLength(count);
+  });
+
+  it("rejects while the price has not loaded, leaving cash and trades unchanged", () => {
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+    const cash = getState().traders["demo-1"].cash;
+    const count = getState().trades.length;
+
+    const result = getState().buy("ETHUSDT", 0.5);
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatch(/price/i);
+    expect(getState().traders["demo-1"].cash).toBe(cash);
+    expect(getState().trades).toHaveLength(count);
+  });
+
+  it("rejects every invalid input without touching cash or trades", () => {
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+    setEthPrice(3300);
+    getState().updatePrice("BTCUSDT", 60000, 0);
+    const cash = getState().traders["demo-1"].cash;
+    const count = getState().trades.length;
+
+    const cases: [Symbol, number][] = [
+      ["ETHUSDT", 0], // not positive
+      ["ETHUSDT", -1], // negative
+      ["ETHUSDT", Number.NaN], // not finite
+      ["ETHUSDT", Number.POSITIVE_INFINITY], // not finite
+      ["ETHUSDT", 0.0000001], // 7 decimals
+      ["BTCUSDT", 0.00001], // $0.60 — under the $1 minimum
+      ["BTCUSDT", 1], // $60,000 — more cash than demo-1 has
+    ];
+
+    for (const [symbol, quantity] of cases) {
+      expect(getState().buy(symbol, quantity).ok).toBe(false);
+    }
+
+    expect(getState().traders["demo-1"].cash).toBe(cash);
+    expect(getState().trades).toHaveLength(count);
+  });
+
+  it("deducts order + 0.1% fee and appends a BUY trade at the latest price", () => {
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+    setEthPrice(3300);
+
+    const result = getState().buy("ETHUSDT", 0.5);
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.trade).toMatchObject({
+        traderId: "demo-1",
+        symbol: "ETHUSDT",
+        side: "BUY",
+        quantity: 0.5,
+        price: 3300,
+        fee: 1.65, // 0.1% of 1650
+        realizedPnL: null,
+      });
+      expect(result.trade.timestamp).toBeTypeOf("string");
+      // real trade id — migrate only replaces seed ids (t-\d+)
+      expect(result.trade.id).not.toMatch(/^t-\d+$/);
+      expect(getState().trades.at(-1)).toEqual(result.trade);
+    }
+    // 4187.20 − (1650 + 1.65) = 2535.55
+    expect(getState().traders["demo-1"].cash).toBe(2535.55);
+    expect(getState().trades).toHaveLength(SEED_TRADES.length + 1);
+  });
+
+  it("blends the average entry: 2 ETH @3,000 + 1 @3,300 = 3,103.10", () => {
+    const registered = getState().registerTrader({
+      username: "fresh_buyer",
+      password: "secret",
+      nickname: "FreshBuyer",
+    });
+    expect(registered.ok).toBe(true);
+    if (!registered.ok) return;
+    const traderId = registered.trader.id;
+    useAuthStore.setState({ activeTraderId: traderId });
+
+    setEthPrice(3000);
+    expect(getState().buy("ETHUSDT", 2).ok).toBe(true); // 6000 + 6 fee
+    setEthPrice(3300);
+    expect(getState().buy("ETHUSDT", 1).ok).toBe(true); // 3300 + 3.30 fee
+
+    const buys = getState()
+      .trades.filter((t) => t.traderId === traderId && t.side === "BUY")
+      .map((t) => ({ quantity: t.quantity, price: t.price }));
+
+    expect(buys).toEqual([
+      { quantity: 2, price: 3000 },
+      { quantity: 1, price: 3300 },
+    ]);
+    expect(round2(weightedAverageEntry(buys))).toBe(3103.1);
+    // 10,000 − 6,006 − 3,303.30 = 690.70
+    expect(getState().traders[traderId].cash).toBe(690.7);
+  });
+
+  it("writes the bought trade to localStorage so it survives a refresh", () => {
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+    setEthPrice(3300);
+
+    expect(getState().buy("ETHUSDT", 0.5).ok).toBe(true);
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
+    expect(stored.version).toBe(5);
+    expect(stored.state.trades.at(-1)).toMatchObject({
+      traderId: "demo-1",
+      symbol: "ETHUSDT",
+      side: "BUY",
+      quantity: 0.5,
+      price: 3300,
+    });
+    expect(stored.state.traders["demo-1"].cash).toBe(2535.55);
+    expect(stored.state).not.toHaveProperty("prices");
   });
 });
