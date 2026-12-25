@@ -93,3 +93,24 @@ One entry per ticket (or whenever something goes wrong or is learned). Newest at
 **Tests:** 2 new in `src/components/ProtectedRoute.test.tsx` (logged-out redirect to /login, logged-in renders children). 29 total, all passing.
 
 **Verified manually:** log in → layout with nickname/cash in the header, live ticker, footer, bottom tab bar at 360px; `/portfolio` while logged out → sent to /login; refresh keeps the session on every page.
+
+---
+
+## 2026-12-24 — TR-6: Live portfolio (PORT-1/2/3)
+
+**What was built:** canonical money functions in `src/utils/trading.ts` (`feeFor`, `buyCost`, `sellProceeds`, `weightedAverageEntry`, `realizedPnL`, `getPositions`, `round2`, `FEE_RATE = 0.001`); `usePortfolio(activeTraderId)` hook returning cash/equity/total P&L/return/win rate/open positions/positions rows/best+worst trade; the `/portfolio` screen (summary cards, open-positions table, best/worst trade cards); `PriceChange` extracted from the ticker for reuse; seed trades now **generated** from a raw order list (`seedOrders.ts` → `buildSeedTrades` → `buildSeedCash`) instead of hand-typed; `trades` added to `partialize` (persist `version: 4` + `migrate`).
+
+**Problems found and fixed:**
+
+1. **Cash double-count** — the first draft did `trader.cash + buys − sells`, but `trader.cash` is already net of every trade (proven by `seedCash.test.ts`), so cash displayed as −1,625.60 instead of 4,187.20. `cash = trader.cash`, full stop; the working example from doc 02 never replays trades on top of it.
+2. **Two money-maths files** — `utils/tradeCalculations.ts` duplicated `utils/trading.ts`. Deleted the duplicate (+ its test); money maths lives in exactly one place.
+3. **Missing price treated as 0** — before the first Binance tick a position looked like a −100% loss. `PositionRow.currentPrice` is now `number | null`; null renders "—" and is excluded from totals.
+4. **Whole-prices subscription** — `useTradingStore(s => s.prices)` re-rendered the page on *every* tick of *any* coin. Now: `heldSymbols` (memo on trades) → a `useShallow` selector that builds a slice of only those prices. Test asserts a DOGE/BTC/SOL tick = 0 re-renders, an ETH (held) tick = 1.
+5. **Stale persisted seeds (found by manual check)** — after step 6 the browser still showed only Trader A's trades: localStorage already had `version: 3` with the old 3-trade list, so `migrate` never re-ran. Bumped to `version: 4` and made migrate *replace* seed trades (ids `t-1…t-N`) while keeping anything else — i.e. future real trades. *Caveat written into the code: seed data must stop changing at TR-8, or a later version bump would wipe users' portfolios.*
+6. **Hand-typed seed numbers** — cash `index === 0 ? 4187.2 : 10000` could drift from the trades. Now only raw orders are written by hand; fees, realized P&L and cash are replayed through `utils/trading.ts` (`round2` added so cents stay exact — demo-1 still equals 4187.2 to the penny). 7 traders now have orders: a partial win, a full loss, a DCA, a never-sold 3-coin account (win rate "—"), a big win (best trade) and a big loss (worst trade).
+7. **Duplicate `Position` interface** — existed in both `types/trading.ts` and `utils/trading.ts`; kept the types one.
+8. **Lint on the render-counting test** — counting renders means mutating a box during render, which oxlint flags. Scoped `/* oxlint-disable react/immutability */` with a comment; test-only.
+
+**Notes:** best trade = worst trade for demo-1 is *correct* (only one sell) — they separate for traders with 2+ sells. The Sell button on position rows was deliberately left out (TR-9), as was the `EmptyState` component (TR-7).
+
+**Tests:** 16 new — `utils/trading.test.ts` (money functions incl. the worked example), `utils/seedCash.test.ts` (every trader's cash replays their trades), `hooks/usePortfolio.test.tsx` (re-render counts + equity tracking), `data/seedTrades.test.ts` (generation, no overselling, cash direction, determinism), plus persistence/migrate cases. **48 total, all passing**; build clean; lint has only the known TR-2 `useBinanceWebSocket` warning.
