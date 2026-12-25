@@ -5,6 +5,7 @@ import { useTradingStore } from "../../store/useTradingStore";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useState } from "react";
 import { useNavigate, Navigate } from "react-router";
+import { AuthTabs } from "./AuthTabs";
 
 const formSchema = z.object({
   username: z.string().min(1, "Username is required"),
@@ -63,6 +64,7 @@ export default function Login() {
   return (
     <section className="flex min-h-[70vh] items-center justify-center px-4 py-12">
       <div className="w-full max-w-sm rounded-xl border border-black/10 bg-white p-6 shadow-xl dark:border-white/10 dark:bg-[#12161F]">
+        <AuthTabs />
         <h1 className="text-xl font-semibold">Log in</h1>
         <p className="mt-1 text-sm opacity-70">
           Welcome back to your paper trading account.

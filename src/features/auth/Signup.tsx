@@ -1,14 +1,10 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-import z from "zod";
+import { useNavigate } from "react-router";
 import { useTradingStore } from "../../store/useTradingStore";
-
-const formSchema = z.object({
-  nickname: z.string().min(1, "Nickname is required"),
-  username: z.string().min(1, "Username is required"),
-  password: z.string().min(1, "Password is required"),
-});
-type FormFields = z.infer<typeof formSchema>;
+import { useAuthStore } from "../../store/useAuthStore";
+import { AuthTabs } from "./AuthTabs";
+import { signupSchema, type SignupFields } from "./signupSchema";
 
 const inputClass =
   "mt-1 w-full rounded-lg border border-black/15 bg-transparent px-3 py-2 outline-none transition placeholder:text-black/40 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30 dark:border-white/15 dark:placeholder:text-text/60";
@@ -17,18 +13,22 @@ const labelClass = "block text-sm font-medium";
 const errorClass = "mt-1 text-sm text-red-600 dark:text-red-400";
 
 export default function Signup() {
+  const navigate = useNavigate();
   const registerTrader = useTradingStore((state) => state.registerTrader);
+  const logInAsTrader = useAuthStore((state) => state.logInAsTrader);
   const {
     register,
     handleSubmit,
     setError,
     formState: { errors, isSubmitting },
-  } = useForm<FormFields>({ resolver: zodResolver(formSchema) });
+  } = useForm<SignupFields>({ resolver: zodResolver(signupSchema) });
 
-  const onSubmit = (data: FormFields) => {
+  const onSubmit = (data: SignupFields) => {
     const result = registerTrader(data);
     if (result.ok) {
-      console.log(result.trader);
+      // automatic login: the new trader lands on their (empty) portfolio
+      logInAsTrader(result.trader.id);
+      navigate("/portfolio");
     } else {
       setError(result.field, { message: result.error });
     }
@@ -37,6 +37,7 @@ export default function Signup() {
   return (
     <section className="flex min-h-[70vh] items-center justify-center px-4 py-12">
       <div className="w-full max-w-sm rounded-xl border border-black/10 bg-white p-6 shadow-xl dark:border-white/10 dark:bg-[#12161F]">
+        <AuthTabs />
         <h1 className="text-xl font-semibold">Sign up</h1>
         <p className="mt-1 text-sm opacity-70">
           Create a new account.
