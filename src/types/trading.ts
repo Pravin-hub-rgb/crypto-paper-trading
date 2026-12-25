@@ -17,3 +17,22 @@ export type Trader = {
   joinedAt: number;
   isDemo: boolean;
 };
+
+export type Side = "BUY" | "SELL";
+
+export interface Trade {
+  id: string;
+  traderId: string;
+  symbol: Symbol;
+  side: Side;
+  quantity: number;
+  price: number;
+  fee: number;
+  timestamp: string;
+  realizedPnL: number | null;
+}
+
+export interface Position {
+  symbol: Symbol;
+  quantity: number;
+}
