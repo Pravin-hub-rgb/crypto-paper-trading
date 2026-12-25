@@ -3,6 +3,8 @@ import type { Symbol, Trade, Trader } from "../types/trading";
 import { SEED_TRADERS } from "../data/seedTraders";
 import { persist } from "zustand/middleware";
 import { SEED_TRADES } from "../data/seedTrades";
+import { buyCost, feeFor, round2 } from "../utils/trading";
+import { useAuthStore } from "./useAuthStore";
 
 export type Price = {
   price: number;
@@ -11,6 +13,7 @@ export type Price = {
 type RegisterResult =
   | { ok: true; trader: Trader }
   | { ok: false; field: "username" | "nickname"; error: string };
+type BuyResult = { ok: true; trade: Trade } | { ok: false; error: string };
 
 /** The shape we save: live data (prices, connection) never goes in here. */
 type PersistedState = { traders: Record<string, Trader>; trades: Trade[] };
@@ -61,6 +64,9 @@ export function migratePersisted(persisted: unknown): PersistedState {
 type TradingState = {
   prices: Partial<Record<Symbol, Price>>;
   updatePrice: (symbol: Symbol, price: number, changePct24h: number) => void;
+  /** Which coin the trade panel is showing — in-memory only, never persisted. */
+  selectedSymbol: Symbol;
+  setSelectedSymbol: (symbol: Symbol) => void;
   traders: Record<string, Trader>;
   trades: Trade[];
   addTrader: () => void;
@@ -74,6 +80,11 @@ type TradingState = {
   }) => RegisterResult;
   /** EMP-4: hides the welcome note for good (persisted with the trader). */
   dismissWelcome: (traderId: string) => void;
+  /**
+   * TRADE-1/4/7/9 — the gatekeeper: validates the order again and executes a
+   * market buy at the latest live price, fee included in the cash deduction.
+   */
+  buy: (symbol: Symbol, quantity: number) => BuyResult;
 };
 
 export const useTradingStore = create<TradingState>()(
@@ -88,6 +99,8 @@ export const useTradingStore = create<TradingState>()(
             [symbol]: { price, changePct24h },
           },
         })),
+      selectedSymbol: "BTCUSDT", // first coin in COINS
+      setSelectedSymbol: (symbol) => set({ selectedSymbol: symbol }),
       trades: SEED_TRADES,
       addTrader: () =>
         set((state) => {
@@ -160,6 +173,63 @@ export const useTradingStore = create<TradingState>()(
             },
           },
         }));
+      },
+      buy: (symbol, quantity) => {
+        // who is buying? read the auth store inside the action (both stores
+        // only touch each other inside function bodies, so the import cycle is safe)
+        const traderId = useAuthStore.getState().activeTraderId;
+        const trader = traderId ? get().traders[traderId] : undefined;
+        if (!trader) return { ok: false, error: "Log in first." };
+
+        // TRADE-9: execute at the latest live price at the moment of confirming
+        const price = get().prices[symbol]?.price;
+        if (price === undefined) {
+          return { ok: false, error: "Price not loaded yet." };
+        }
+
+        // TRADE-4: positive quantity, at most 6 decimals
+        if (!Number.isFinite(quantity) || quantity <= 0) {
+          return { ok: false, error: "Quantity must be a positive number." };
+        }
+        if (!/^\d+(\.\d{1,6})?$/.test(String(quantity))) {
+          return {
+            ok: false,
+            error: "Quantity can have up to 6 decimal places.",
+          };
+        }
+
+        const orderValue = quantity * price;
+        if (orderValue < 1) {
+          return { ok: false, error: "Minimum order value is $1." };
+        }
+
+        // TRADE-7: the 0.1% fee is inside buyCost — total charged to cash
+        const cost = round2(buyCost(quantity, price));
+        if (cost > trader.cash) {
+          return { ok: false, error: "Not enough cash for this order." };
+        }
+
+        const trade: Trade = {
+          id: crypto.randomUUID(),
+          traderId: trader.id,
+          symbol,
+          side: "BUY",
+          quantity,
+          price,
+          fee: round2(feeFor(orderValue)),
+          timestamp: new Date().toISOString(),
+          realizedPnL: null,
+        };
+
+        set((state) => ({
+          traders: {
+            ...state.traders,
+            [trader.id]: { ...trader, cash: round2(trader.cash - cost) },
+          },
+          trades: [...state.trades, trade],
+        }));
+
+        return { ok: true, trade };
       },
     }),
     {

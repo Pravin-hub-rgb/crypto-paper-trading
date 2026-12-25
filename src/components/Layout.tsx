@@ -1,6 +1,7 @@
 import { Outlet } from "react-router";
 import Navbar from "./Navbar";
 import PriceTicker from "./PriceTicker";
+import { Toast } from "./Toast";
 
 export default function Layout() {
     return (
@@ -8,6 +9,7 @@ export default function Layout() {
             <Navbar />
             <PriceTicker />
             <Outlet />
+            <Toast />
             <footer className="border-t border-black/10 px-4 py-6 text-center text-xs opacity-60 dark:border-white/10">
                 Paper trading demo — simulated data, not investment advice.
             </footer>
