@@ -131,3 +131,22 @@ One entry per ticket (or whenever something goes wrong or is learned). Newest at
 **Decisions:** the spec's "sign-up tab on the login page" is implemented as a shared tab row navigating between the `/login` and `/signup` routes (same look, no form nesting); the welcome note lives on the portfolio page because the ticket's flow is "land on 'No trades yet', read the welcome note"; its Settings-reset sentence is future truth until TR-15 adds the button.
 
 **Tests:** 16 new — `features/auth/signup.test.tsx` (5 schema rule tests + 3 screen tests: auto-login lands on the portfolio with 10,000 cash and no trades, taken username shows a message without logging in, invalid password stays put), `features/portfolio/Portfolio.test.tsx` (EMP-1 message + action, replaced once trades exist, EMP-4 dismiss → persists → stays gone after remount, dismissal is per-trader), plus `dismissWelcome` and migrate-flag cases in the store tests. **64 total, all passing**; build clean; lint has only the known TR-2 warning.
+
+---
+
+## 2026-12-25 — TR-8: Buy a coin and see it in your portfolio
+
+**What was built:** the Dashboard trade panel — coin selector over `COINS`, quantity input, live price / fee (0.1%) / total / available cash, inline errors, and Confirm disabled until the price has loaded — replacing the TR-2 "Hello, nickname" + Logout placeholder. `selectedSymbol` + `setSelectedSymbol` live in `useTradingStore` (in memory only, deliberately not in `partialize`). The `buy(symbol, quantity)` store action is the gatekeeper: it reads the active trader from the auth store and the latest live price from `get().prices` *inside* the action (TRADE-9), re-validates price loaded / positive finite quantity / at most 6 decimals / order ≥ $1 / enough cash (TRADE-4), charges `buyCost` rounded to cents (fee included, TRADE-7), and appends a BUY trade with `fee`, `realizedPnL: null` and a UUID id. First reusable `Toast`: `useToastStore` (no persist middleware — never touches localStorage) + `Toast` mounted once in `Layout`; a successful buy shows "Bought 0.5 ETH @ 3,300.00" and clears the input.
+
+**Problems found and fixed:**
+
+1. **`selectedSymbol` was local `useState`** — reset when navigating to Portfolio and back. Moved to the trading store; because it is not in `partialize`, the persisted state still holds exactly `traders` + `trades` (and the existing test asserting that keeps passing).
+2. **Form-only validation executed nothing** — `handleConfirm` validated every rule but never bought; wiring it to `buy()` means the form is only the helpful layer and the store action enforces all rules again for any direct caller (tests, future Sell side).
+3. **Confirm clickable before the price loaded** — it used to show a "Price not loaded yet." error on click. Now `disabled={price === undefined}` with `disabled:opacity-60` (Done-when).
+4. **Hard-coded light-only colours** — `bg-gray-100`, `text-black`, `border-gray-500`/`text-gray-600` broke dark mode; replaced with theme-safe utilities (`border-black/15 dark:border-white/15`, `bg-black/5 dark:bg-white/10`, `opacity-60`, `dark:text-red-400`).
+5. **Import cycle `useTradingStore` ↔ `useAuthStore`** — both only read each other inside action bodies (as `logIn` already did), so module evaluation is safe; covered by the buy tests.
+6. **Seed-trade migration vs real buys** — user buys get UUID ids and `migrate` only replaces seed ids matching `t-\d+`, so real trades survive future migrations (seed data itself must no longer change).
+
+**Decisions:** the trade panel stays inline in `Dashboard.tsx` for now — it will be extracted when TR-9 adds the Sell side; the chart panel remains the "chart coming soon!" placeholder (not part of TR-8) and the leaderboard panel is a later ticket; the old in-page redirect in Dashboard was dropped since the route is already behind `ProtectedRoute`.
+
+**Tests:** 10 new — 6 store tests (`buy`: logged-out and price-not-loaded guards, every rejected input leaves cash and trades untouched, fee-inclusive deduction 4,187.20 → 2,535.55 with a BUY trade at the latest price, blended average 2 ETH @3,000 + 1 @3,300 = **3,103.10** with cash 690.70, localStorage write at version 5 with no `prices`), 4 Dashboard tests (Confirm disabled until the *selected* coin's price loads, live quote rows, buy → cash + trade + cleared input + toast, inline error for a 7-decimal quantity). **74 total, all passing**; build clean; lint has only the known TR-2 `useBinanceWebSocket` warning.
