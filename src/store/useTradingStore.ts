@@ -63,6 +63,14 @@ export function migratePersisted(persisted: unknown): PersistedState {
       .map(([id]) => id),
   );
 
+  // same trap for watchlists (TR-13): the seed spread below would reset a
+  // user's saved coins to the seed's default — keep them for the re-apply
+  const previousWatchlists = new Map(
+    Object.entries(old.traders ?? {})
+      .filter(([, trader]) => Array.isArray(trader.watchlist))
+      .map(([id, trader]) => [id, trader.watchlist]),
+  );
+
   for (const [id, seed] of Object.entries(SEED_TRADERS)) {
     traders[id] = { ...traders[id], ...seed };
   }
@@ -71,6 +79,8 @@ export function migratePersisted(persisted: unknown): PersistedState {
     traders[id] = {
       ...trader,
       settings: { welcomeDismissed: previouslyDismissed.has(id) },
+      // old data has no watchlist at all → give it an empty one
+      watchlist: previousWatchlists.get(id) ?? trader.watchlist ?? [],
     };
   }
 
@@ -125,6 +135,8 @@ type TradingState = {
   /** RES-4: true while a returning tab briefly shows "Updating…" — never persisted. */
   feedUpdating: boolean;
   setFeedUpdating: (updating: boolean) => void;
+  addToWatchlist: (symbol: Symbol) => void;
+  removeFromWatchlist: (symbol: Symbol) => void;
 };
 
 export const useTradingStore = create<TradingState>()(
@@ -156,6 +168,7 @@ export const useTradingStore = create<TradingState>()(
             joinedAt: Date.now(),
             isDemo: false,
             settings: { welcomeDismissed: false },
+            watchlist: [],
           };
           return { traders: { ...state.traders, [id]: newTrader } };
         }),
@@ -197,6 +210,7 @@ export const useTradingStore = create<TradingState>()(
           joinedAt: Date.now(),
           isDemo: false,
           settings: { welcomeDismissed: false },
+          watchlist: [],
         };
         set((state) => ({
           traders: { ...state.traders, [id]: newTrader },
@@ -227,7 +241,8 @@ export const useTradingStore = create<TradingState>()(
         if (get().connectionStatus !== "live") {
           return {
             ok: false,
-            error: "The price feed is down — trading is paused until it reconnects.",
+            error:
+              "The price feed is down — trading is paused until it reconnects.",
           };
         }
 
@@ -284,7 +299,8 @@ export const useTradingStore = create<TradingState>()(
         if (get().connectionStatus !== "live") {
           return {
             ok: false,
-            error: "The price feed is down — trading is paused until it reconnects.",
+            error:
+              "The price feed is down — trading is paused until it reconnects.",
           };
         }
 
@@ -354,6 +370,35 @@ export const useTradingStore = create<TradingState>()(
       setConnectionStatus: (status) => set({ connectionStatus: status }),
       feedUpdating: false,
       setFeedUpdating: (updating) => set({ feedUpdating: updating }),
+      addToWatchlist: (symbol) => {
+        const traderId = useAuthStore.getState().activeTraderId;
+        const trader = traderId ? get().traders[traderId] : undefined;
+        // WATCH-1: no duplicates — re-adding is a no-op
+        if (!trader || trader.watchlist.includes(symbol)) return;
+        set((state) => ({
+          traders: {
+            ...state.traders,
+            [traderId!]: {
+              ...trader,
+              watchlist: [...trader.watchlist, symbol],
+            },
+          },
+        }));
+      },
+      removeFromWatchlist: (symbol) => {
+        const traderId = useAuthStore.getState().activeTraderId;
+        const trader = traderId ? get().traders[traderId] : undefined;
+        if (!trader) return;
+        set((state) => ({
+          traders: {
+            ...state.traders,
+            [traderId!]: {
+              ...trader,
+              watchlist: trader.watchlist.filter((s) => s !== symbol),
+            },
+          },
+        }));
+      },
     }),
     {
       name: "trading-store",
@@ -361,7 +406,7 @@ export const useTradingStore = create<TradingState>()(
         traders: state.traders,
         trades: state.trades,
       }),
-      version: 5,
+      version: 6,
       migrate: (persisted) => migratePersisted(persisted),
     },
   ),

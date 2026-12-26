@@ -22,6 +22,7 @@ export type Trader = {
   joinedAt: number;
   isDemo: boolean;
   settings: TraderSettings;
+  watchlist: Symbol[];
 };
 
 export type Side = "BUY" | "SELL";
