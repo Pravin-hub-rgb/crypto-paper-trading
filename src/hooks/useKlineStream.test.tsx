@@ -1,4 +1,4 @@
-import { cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useKlineStream } from "./useKlineStream";
 import type { KlineInterval } from "../services/binance";
@@ -7,7 +7,9 @@ import type { Candle } from "../types/charts";
 class MockWebSocket {
   static instances: MockWebSocket[] = [];
   readonly url: string;
+  onopen: (() => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
   closed = false;
 
   constructor(url: string) {
@@ -17,6 +19,12 @@ class MockWebSocket {
 
   close() {
     this.closed = true;
+  }
+
+  // test helper — the server dropping us (unlike close(), this fires onclose)
+  simulateDrop() {
+    this.closed = true;
+    this.onclose?.();
   }
 }
 
@@ -29,6 +37,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -71,5 +80,37 @@ describe("useKlineStream (TR-10)", () => {
 
     expect(MockWebSocket.instances).toHaveLength(1);
     expect(openSockets()).toHaveLength(1);
+  });
+});
+
+describe("useKlineStream reconnect (TR-11)", () => {
+  it("reconnects with a growing delay after the socket drops", () => {
+    vi.useFakeTimers();
+    renderHook(() => useKlineStream("BTCUSDT", "1m", () => {}));
+    expect(MockWebSocket.instances).toHaveLength(1);
+
+    // first drop → retry after 1s
+    act(() => MockWebSocket.instances[0].simulateDrop());
+    act(() => vi.advanceTimersByTime(1000));
+    expect(MockWebSocket.instances).toHaveLength(2);
+    expect(openSockets()).toHaveLength(1);
+
+    // second drop → the delay has grown to 2s
+    act(() => MockWebSocket.instances[1].simulateDrop());
+    act(() => vi.advanceTimersByTime(1999));
+    expect(MockWebSocket.instances).toHaveLength(2);
+    act(() => vi.advanceTimersByTime(1));
+    expect(MockWebSocket.instances).toHaveLength(3);
+  });
+
+  it("never reconnects after unmount", () => {
+    vi.useFakeTimers();
+    const { unmount } = renderHook(() => useKlineStream("BTCUSDT", "1m", () => {}));
+
+    unmount();
+    act(() => vi.advanceTimersByTime(60_000));
+
+    expect(MockWebSocket.instances).toHaveLength(1);
+    expect(openSockets()).toHaveLength(0);
   });
 });

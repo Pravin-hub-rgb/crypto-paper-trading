@@ -4,6 +4,15 @@ import type { Candle } from "../types/charts";
 
 const BASE_URL = import.meta.env.VITE_BINANCE_WS_URL || "wss://stream.binance.com:9443";
 
+/**
+ * Live kline stream for one coin/timeframe.
+ *
+ * The chart socket reconnects on its own with the same backoff policy as the
+ * ticker (1s, 2s, 4s … capped at 30s, reset on a successful open). It does
+ * not touch `connectionStatus` — that status describes the ticker feed, which
+ * every price on the page reads; a dropped chart socket recovers quietly and
+ * the chart refills when the shared feed reports live again (RES-3).
+ */
 export function useKlineStream(
   symbol: string,
   interval: KlineInterval,
@@ -15,19 +24,45 @@ export function useKlineStream(
   }, [onUpdate]);
 
   useEffect(() => {
-    const ws = new WebSocket(`${BASE_URL}/ws/${symbol.toLowerCase()}@kline_${interval}`);
+    let disposed = false;
+    let attempt = 0;
+    let ws: WebSocket | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
 
-    ws.onmessage = (event) => {
-      const { k } = JSON.parse(event.data);
-      if (!k) return;
+    const connect = () => {
+      if (disposed) return;
+      ws = new WebSocket(`${BASE_URL}/ws/${symbol.toLowerCase()}@kline_${interval}`);
 
-      const rawKline: BinanceKline = [k.t, k.o, k.h, k.l, k.c, k.v, k.T];
-      onUpdateRef.current(mapKline(rawKline), k.x);
+      ws.onopen = () => {
+        attempt = 0; // a healthy socket forgets the backoff history
+      };
+
+      ws.onmessage = (event) => {
+        const { k } = JSON.parse(event.data);
+        if (!k) return;
+
+        const rawKline: BinanceKline = [k.t, k.o, k.h, k.l, k.c, k.v, k.T];
+        onUpdateRef.current(mapKline(rawKline), k.x);
+      };
+
+      ws.onclose = () => {
+        if (disposed) return;
+        timer = setTimeout(
+          () => {
+            attempt += 1;
+            connect();
+          },
+          Math.min(1000 * 2 ** attempt, 30_000),
+        );
+      };
     };
 
+    connect();
+
     return () => {
-      ws.onmessage = null;
-      ws.close();
+      disposed = true;
+      if (timer) clearTimeout(timer);
+      ws?.close(); // onclose sees `disposed` → no retry after unmount
     };
   }, [symbol, interval]);
 }
