@@ -224,3 +224,44 @@ describe("feed guard UI (TR-11, TRADE-8)", () => {
     expect(confirmButton().disabled).toBe(false);
   });
 });
+
+describe("watchlist panel (TR-13, WATCH-1/WATCH-2)", () => {
+  it("shows a friendly message while nothing is watched", () => {
+    render(<Dashboard />);
+
+    expect(screen.getByText("No coins watched yet — use + Add.")).toBeTruthy();
+  });
+
+  it("adds a coin via + Add, hides it from the menu afterwards and removes it via its [x]", () => {
+    render(<Dashboard />);
+
+    // open the add menu and pick Ethereum
+    fireEvent.click(screen.getByRole("button", { name: "+ Add" }));
+    fireEvent.click(screen.getByRole("button", { name: /Ethereum/ }));
+
+    expect(useTradingStore.getState().traders["demo-1"].watchlist).toEqual(["ETHUSDT"]);
+    expect(screen.getByText("ETH")).toBeTruthy();
+
+    // the add menu no longer offers ETH (no duplicates)
+    fireEvent.click(screen.getByRole("button", { name: "+ Add" }));
+    expect(screen.queryByRole("button", { name: /Ethereum/ })).toBeNull();
+
+    // remove it via its [x]
+    fireEvent.click(screen.getByRole("button", { name: "Remove ETH" }));
+    expect(useTradingStore.getState().traders["demo-1"].watchlist).toEqual([]);
+    expect(screen.getByText("No coins watched yet — use + Add.")).toBeTruthy();
+  });
+
+  it("clicking a row selects that coin", () => {
+    useTradingStore.setState({
+      traders: {
+        ...SEED_TRADERS,
+        "demo-1": { ...SEED_TRADERS["demo-1"], watchlist: ["ETHUSDT"] },
+      },
+    });
+    render(<Dashboard />);
+
+    fireEvent.click(screen.getByText("ETH").closest("button")!);
+    expect(useTradingStore.getState().selectedSymbol).toBe("ETHUSDT");
+  });
+});
