@@ -1,3 +1,5 @@
+import ChartPanel from "../../components/ChartPanel";
+import ErrorBoundary from "../../components/ErrorBoundary";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useTradingStore } from "../../store/useTradingStore";
 import { TradePanel } from "./TradePanel";
@@ -5,6 +7,7 @@ import { TradePanel } from "./TradePanel";
 export default function Dashboard() {
   const activeTraderId = useAuthStore((state) => state.activeTraderId);
   const selectTraderById = useTradingStore((state) => state.selectTraderById);
+  const selectedSymbol = useTradingStore((state) => state.selectedSymbol);
   const trader = activeTraderId ? selectTraderById(activeTraderId) : null;
 
   if (!trader) {
@@ -15,7 +18,9 @@ export default function Dashboard() {
     <main>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 ">
         <div className="md:col-span-2 border border-black/15 rounded-l dark:border-white/15">
-          chart coming soon!
+          <ErrorBoundary>
+            <ChartPanel symbol={selectedSymbol} />
+          </ErrorBoundary>
         </div>
         <div className="md:col-span-1 border border-black/15 rounded-l p-2 dark:border-white/15">
           <TradePanel />

@@ -6,6 +6,9 @@
 
   --color-background: #0B0E14;
   --color-text: #E6EAF2;
+  --color-border: #263049;
+  --color-profit: #22C55E;
+  --color-loss: #F6465D;
 }
 
 html {
