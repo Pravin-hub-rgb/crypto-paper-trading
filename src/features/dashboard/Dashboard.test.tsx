@@ -19,6 +19,7 @@ beforeEach(() => {
     prices: {},
     selectedSymbol: "BTCUSDT",
     tradeSide: "BUY",
+    connectionStatus: "live",
   });
   useAuthStore.setState({ activeTraderId: "demo-1" });
   useToastStore.setState({ message: null });
@@ -200,5 +201,26 @@ describe("sell side UI (TR-9)", () => {
     expect(screen.getByText("You can only sell up to 2 ETH.")).toBeTruthy();
     expect(useTradingStore.getState().traders["demo-1"].cash).toBe(4187.2);
     expect(useTradingStore.getState().trades).toHaveLength(SEED_TRADES.length);
+  });
+});
+
+describe("feed guard UI (TR-11, TRADE-8)", () => {
+  it("disables Confirm and shows a hint while the feed is down", () => {
+    render(<Dashboard />);
+    pickEth();
+    setPrice("ETHUSDT", 3300);
+    expect(confirmButton().disabled).toBe(false);
+
+    act(() => {
+      useTradingStore.setState({ connectionStatus: "reconnecting" });
+    });
+
+    expect(confirmButton().disabled).toBe(true);
+    expect(screen.getByText(/Trading is paused — the price feed is down\./)).toBeTruthy();
+
+    act(() => {
+      useTradingStore.setState({ connectionStatus: "live" });
+    });
+    expect(confirmButton().disabled).toBe(false);
   });
 });

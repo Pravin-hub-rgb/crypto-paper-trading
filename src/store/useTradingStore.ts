@@ -220,6 +220,14 @@ export const useTradingStore = create<TradingState>()(
         const trader = traderId ? get().traders[traderId] : undefined;
         if (!trader) return { ok: false, error: "Log in first." };
 
+        // TRADE-8: never trade against a feed that is down or stale
+        if (get().connectionStatus !== "live") {
+          return {
+            ok: false,
+            error: "The price feed is down — trading is paused until it reconnects.",
+          };
+        }
+
         // TRADE-9: execute at the latest live price at the moment of confirming
         const price = get().prices[symbol]?.price;
         if (price === undefined) {
@@ -268,6 +276,14 @@ export const useTradingStore = create<TradingState>()(
         const traderId = useAuthStore.getState().activeTraderId;
         const trader = traderId ? get().traders[traderId] : undefined;
         if (!trader) return { ok: false, error: "Log in first." };
+
+        // TRADE-8: never trade against a feed that is down or stale
+        if (get().connectionStatus !== "live") {
+          return {
+            ok: false,
+            error: "The price feed is down — trading is paused until it reconnects.",
+          };
+        }
 
         // TRADE-9: execute at the latest live price at the moment of confirming
         const price = get().prices[symbol]?.price;

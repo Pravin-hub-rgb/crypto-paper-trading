@@ -16,7 +16,12 @@ const STORAGE_KEY = "trading-store";
 const getState = () => useTradingStore.getState();
 
 beforeEach(() => {
-  useTradingStore.setState({ traders: SEED_TRADERS, trades: SEED_TRADES, prices: {} });
+  useTradingStore.setState({
+    traders: SEED_TRADERS,
+    trades: SEED_TRADES,
+    prices: {},
+    connectionStatus: "live",
+  });
   useAuthStore.setState({ activeTraderId: null });
 });
 
@@ -645,7 +650,8 @@ describe("sell (TR-9)", () => {
 });
 
 describe("connectionStatus (TR-11)", () => {
-  it("starts at connecting and moves with setConnectionStatus", () => {
+  it("moves through the statuses with setConnectionStatus", () => {
+    useTradingStore.setState({ connectionStatus: "connecting" });
     expect(getState().connectionStatus).toBe("connecting");
 
     getState().setConnectionStatus("live");
@@ -663,5 +669,43 @@ describe("connectionStatus (TR-11)", () => {
 
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
     expect(stored.state).not.toHaveProperty("connectionStatus");
+  });
+});
+
+describe("TRADE-8 (the feed must be live to trade)", () => {
+  const PAUSED = "The price feed is down — trading is paused until it reconnects.";
+
+  beforeEach(() => {
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+    useTradingStore.setState({
+      prices: { ETHUSDT: { price: 3300, changePct24h: 0 } },
+    });
+  });
+
+  it("refuses to buy while the feed is not live, leaving cash and trades untouched", () => {
+    useTradingStore.setState({ connectionStatus: "reconnecting" });
+
+    const result = getState().buy("ETHUSDT", 0.5);
+
+    expect(result).toEqual({ ok: false, error: PAUSED });
+    expect(getState().traders["demo-1"].cash).toBe(4187.2);
+    expect(getState().trades).toHaveLength(SEED_TRADES.length);
+  });
+
+  it("refuses to sell while the feed is not live, leaving the position untouched", () => {
+    useTradingStore.setState({ connectionStatus: "offline" });
+
+    const result = getState().sell("ETHUSDT", 1);
+
+    expect(result).toEqual({ ok: false, error: PAUSED });
+    expect(getState().traders["demo-1"].cash).toBe(4187.2);
+    expect(getState().trades).toHaveLength(SEED_TRADES.length);
+  });
+
+  it("allows both again once the feed is live", () => {
+    useTradingStore.setState({ connectionStatus: "live" });
+
+    expect(getState().buy("ETHUSDT", 0.5).ok).toBe(true);
+    expect(getState().sell("ETHUSDT", 0.5).ok).toBe(true);
   });
 });

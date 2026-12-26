@@ -42,6 +42,8 @@ export function TradePanel() {
   const trades = useTradingStore((state) => state.trades);
   const buy = useTradingStore((state) => state.buy);
   const sell = useTradingStore((state) => state.sell);
+  // TRADE-8: the feed must be live before anything can be traded
+  const feedLive = useTradingStore((state) => state.connectionStatus === "live");
   const showToast = useToastStore((state) => state.show);
 
   const [quantity, setQuantity] = useState("");
@@ -224,7 +226,9 @@ export function TradePanel() {
       </div>
 
       <div>
-        <p>{price !== undefined ? money(price) : "Loading..."}</p>
+        <p className={feedLive ? "" : "opacity-50"}>
+          {price !== undefined ? money(price) : "Loading..."}
+        </p>
         <p>fee (0.1%) {money(fee)}</p>
         <p>Total: {money(total)}</p>
         <p className="text-sm opacity-60">
@@ -238,10 +242,15 @@ export function TradePanel() {
           </p>
         )}
         {error && <p className="text-red-600 dark:text-red-400">{error}</p>}
+        {!feedLive && (
+          <p className="text-sm text-amber-600 dark:text-amber-400">
+            Trading is paused — the price feed is down.
+          </p>
+        )}
         <button
           type="button"
           onClick={handleConfirm}
-          disabled={price === undefined}
+          disabled={price === undefined || !feedLive}
           className="disabled:opacity-60"
         >
           {side === "BUY" ? "Confirm buy" : "Confirm sell"}

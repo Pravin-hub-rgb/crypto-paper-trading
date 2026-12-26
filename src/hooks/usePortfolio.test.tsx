@@ -36,6 +36,7 @@ afterEach(() => {
     prices: {},
     trades: SEED_TRADES,
     traders: SEED_TRADERS,
+    connectionStatus: "live",
   });
   useAuthStore.setState({ activeTraderId: null });
   counter.renders = 0;
