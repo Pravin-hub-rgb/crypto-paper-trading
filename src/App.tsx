@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { Routes, Route } from "react-router";
 import "./App.css";
 import Layout from "./components/Layout";
@@ -8,6 +9,8 @@ import History from "./features/history/History";
 import Settings from "./features/settings/Settings";
 import { useBinanceWebSocket } from "./hooks/useBinanceWebSocket";
 import { useConnectionMonitor } from "./hooks/useConnectionMonitor";
+import { usePageVisible } from "./hooks/usePageVisible";
+import { useTradingStore } from "./store/useTradingStore";
 import { COINS } from "./constants/coins";
 import Signup from "./features/auth/Signup";
 import { ProtectedRoute } from "./components/ProtectedRoute";
@@ -17,6 +20,22 @@ const symbols = COINS.map((c) => c.symbol)
 function App() {
   const { reconnect } = useBinanceWebSocket(symbols);
   useConnectionMonitor(reconnect);
+  const updatingTimerRef = useRef<number | null>(null);
+
+  // RES-4: a hidden tab returning checks the feed (reconnects if it is not
+  // live) and shows a brief "Updating…" while things catch up
+  usePageVisible(() => {
+    const { connectionStatus, setFeedUpdating } = useTradingStore.getState();
+    setFeedUpdating(true);
+    if (connectionStatus !== "live") reconnect();
+    if (updatingTimerRef.current !== null) {
+      window.clearTimeout(updatingTimerRef.current);
+    }
+    updatingTimerRef.current = window.setTimeout(() => {
+      useTradingStore.getState().setFeedUpdating(false);
+    }, 1500);
+  });
+
   return (
     <>
     <Routes>

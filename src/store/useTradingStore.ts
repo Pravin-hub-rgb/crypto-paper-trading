@@ -122,6 +122,9 @@ type TradingState = {
   sell: (symbol: Symbol, quantity: number) => SellResult;
   connectionStatus: ConnectionStatus;
   setConnectionStatus: (status: ConnectionStatus) => void;
+  /** RES-4: true while a returning tab briefly shows "Updating…" — never persisted. */
+  feedUpdating: boolean;
+  setFeedUpdating: (updating: boolean) => void;
 };
 
 export const useTradingStore = create<TradingState>()(
@@ -349,6 +352,8 @@ export const useTradingStore = create<TradingState>()(
       },
       connectionStatus: "connecting",
       setConnectionStatus: (status) => set({ connectionStatus: status }),
+      feedUpdating: false,
+      setFeedUpdating: (updating) => set({ feedUpdating: updating }),
     }),
     {
       name: "trading-store",

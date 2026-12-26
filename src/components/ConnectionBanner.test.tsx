@@ -8,7 +8,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
-  useTradingStore.setState({ connectionStatus: "live" });
+  useTradingStore.setState({ connectionStatus: "live", feedUpdating: false });
 });
 
 describe("ConnectionBanner (TR-11, RES-1)", () => {
@@ -39,5 +39,12 @@ describe("ConnectionBanner (TR-11, RES-1)", () => {
     render(<ConnectionBanner />);
 
     expect(screen.getByRole("status").getAttribute("aria-live")).toBe("polite");
+  });
+
+  it("shows a brief Updating… while a returning tab catches up (RES-4)", () => {
+    useTradingStore.setState({ connectionStatus: "live", feedUpdating: true });
+    render(<ConnectionBanner />);
+
+    expect(screen.getByRole("status").textContent).toContain("Updating…");
   });
 });

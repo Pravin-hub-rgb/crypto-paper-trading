@@ -49,8 +49,17 @@ beforeEach(() => {
   vi.mocked(fetchKlines).mockClear();
 });
 
+const setVisibility = (state: "visible" | "hidden") => {
+  Object.defineProperty(document, "visibilityState", {
+    value: state,
+    configurable: true,
+  });
+  document.dispatchEvent(new Event("visibilitychange"));
+};
+
 afterEach(() => {
   cleanup();
+  setVisibility("visible");
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -74,6 +83,21 @@ describe("ChartPanel backfill (TR-11, RES-3)", () => {
 
     // the fresh socket opening means candles were missed → backfill from REST
     act(() => MockWebSocket.instances[1].onopen?.());
+    expect(fetchKlines).toHaveBeenCalledTimes(2);
+  });
+
+  it("reloads recent candles when a hidden tab becomes visible again (RES-4)", () => {
+    render(<ChartPanel />);
+    expect(fetchKlines).toHaveBeenCalledTimes(1);
+
+    // still visible → no reload
+    setVisibility("visible");
+    expect(fetchKlines).toHaveBeenCalledTimes(1);
+
+    // tab hidden, then returns → catch up
+    setVisibility("hidden");
+    expect(fetchKlines).toHaveBeenCalledTimes(1);
+    setVisibility("visible");
     expect(fetchKlines).toHaveBeenCalledTimes(2);
   });
 });

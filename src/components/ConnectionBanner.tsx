@@ -13,9 +13,17 @@ const MESSAGES: Record<Exclude<ConnectionStatus, "live">, string> = {
  */
 export default function ConnectionBanner() {
   const status = useTradingStore((state) => state.connectionStatus);
+  const updating = useTradingStore((state) => state.feedUpdating);
+
+  // RES-4: a returning tab announces the catch-up, even if the feed is healthy
+  if (updating) return <Banner text="Updating…" />;
 
   if (status === "live") return null;
 
+  return <Banner text={MESSAGES[status]} />;
+}
+
+function Banner({ text }: { text: string }) {
   return (
     <div
       role="status"
@@ -26,7 +34,7 @@ export default function ConnectionBanner() {
         aria-hidden="true"
         className="inline-block h-2 w-2 shrink-0 animate-pulse rounded-full bg-current"
       />
-      {MESSAGES[status]}
+      {text}
     </div>
   );
 }

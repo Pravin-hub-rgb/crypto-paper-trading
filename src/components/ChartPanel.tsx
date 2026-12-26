@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import TradingCharts from "./TradingCharts";
 import { fetchKlines, type KlineInterval } from "../services/binance";
 import { useKlineStream } from "../hooks/useKlineStream";
+import { usePageVisible } from "../hooks/usePageVisible";
 import type { Candle } from "../types/charts";
 
 const TIMEFRAMES: { label: string; value: KlineInterval }[] = [
@@ -75,6 +76,9 @@ function ChartCanvas({ symbol, interval }: { symbol: string; interval: KlineInte
   const handleKlineReconnect = useCallback(() => {
     loadHistory();
   }, [loadHistory]);
+
+  // RES-4: a returning tab reloads recent candles so nothing stays stale
+  usePageVisible(loadHistory);
 
   // Live tick: forwarded to the chart, which applies it with series.update()
   const handleKlineUpdate = useCallback((newCandle: Candle, _isFinal: boolean) => {

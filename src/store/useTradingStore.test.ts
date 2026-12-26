@@ -21,6 +21,7 @@ beforeEach(() => {
     trades: SEED_TRADES,
     prices: {},
     connectionStatus: "live",
+    feedUpdating: false,
   });
   useAuthStore.setState({ activeTraderId: null });
 });
@@ -669,6 +670,13 @@ describe("connectionStatus (TR-11)", () => {
 
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
     expect(stored.state).not.toHaveProperty("connectionStatus");
+  });
+
+  it("never persists the feedUpdating flag either (RES-4)", () => {
+    getState().setFeedUpdating(true);
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
+    expect(stored.state).not.toHaveProperty("feedUpdating");
   });
 });
 
