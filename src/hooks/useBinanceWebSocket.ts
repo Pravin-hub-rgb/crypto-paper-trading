@@ -11,25 +11,31 @@ import { useTradingStore } from "../store/useTradingStore";
  *  - "reconnecting" when the socket closes on its own
  *  - "offline"      when the browser reports no network
  *
+ * Stale detection: while "live", 10 seconds without a single message closes
+ * the socket, which flows through onclose into "reconnecting".
+ *
  * This hook only knows *how* to open a socket. *When* to retry is decided by
  * useConnectionMonitor, which calls the `reconnect` returned here.
  */
 export function useBinanceWebSocket(symbols: string[]) {
   const updatePrice = useTradingStore((state) => state.updatePrice);
   const setConnectionStatus = useTradingStore((state) => state.setConnectionStatus);
+  const connectionStatus = useTradingStore((state) => state.connectionStatus);
 
   const socketRef = useRef<WebSocket | null>(null);
   const disposedRef = useRef(false);
   const reconnectRef = useRef<() => void>(() => {});
+  // seeded in onopen before the watchdog can ever run (it only runs while live)
+  const lastMessageRef = useRef(0);
+
+  // joined into a string once per render: an inline array from the caller can
+  // never identity-churn the effect and recreate the socket on every render
+  const streams = symbols.map((s) => `${s.toLowerCase()}@miniTicker`).join("/");
 
   useEffect(() => {
     disposedRef.current = false;
-    const streamPaths = symbols
-      .map((s) => `${s.toLowerCase()}@miniTicker`)
-      .join("/");
-
     const baseUrl = import.meta.env.VITE_BINANCE_WS_URL;
-    const url = `${baseUrl}/stream?streams=${streamPaths}`;
+    const url = `${baseUrl}/stream?streams=${streams}`;
 
     const connect = () => {
       if (disposedRef.current) return;
@@ -55,10 +61,15 @@ export function useBinanceWebSocket(symbols: string[]) {
       socketRef.current = socket;
 
       socket.onopen = () => {
-        if (socketRef.current === socket) setConnectionStatus("live");
+        if (socketRef.current !== socket) return;
+        // a fresh socket is healthy from now — restart the stale watchdog
+        lastMessageRef.current = Date.now();
+        setConnectionStatus("live");
       };
 
       socket.onmessage = (event) => {
+        // any traffic at all proves the feed is alive (RES-1)
+        lastMessageRef.current = Date.now();
         try {
           const payload = JSON.parse(event.data);
           const ticker = parseTicker(payload.data);
@@ -83,9 +94,25 @@ export function useBinanceWebSocket(symbols: string[]) {
       socketRef.current?.close();
       socketRef.current = null;
     };
-  }, [symbols, updatePrice, setConnectionStatus]);
+  }, [streams, updatePrice, setConnectionStatus]);
 
   const reconnect = useCallback(() => reconnectRef.current(), []);
+
+  // Stale detection: a socket can stay "open" but go silent (half-open
+  // connection). While live, no message for 10s means the feed is down —
+  // close the socket, and the existing onclose path moves us to
+  // "reconnecting", where useConnectionMonitor's backoff retry takes over.
+  useEffect(() => {
+    if (connectionStatus !== "live") return;
+
+    const interval = setInterval(() => {
+      if (Date.now() - lastMessageRef.current > 10_000) {
+        socketRef.current?.close();
+      }
+    }, 1_000);
+
+    return () => clearInterval(interval);
+  }, [connectionStatus]);
 
   return { reconnect };
 }

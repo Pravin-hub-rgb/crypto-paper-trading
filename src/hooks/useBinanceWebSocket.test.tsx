@@ -36,6 +36,12 @@ class MockWebSocket {
     this.readyState = MockWebSocket.CLOSED;
     this.onclose?.();
   }
+
+  simulateMessage() {
+    this.onmessage?.({
+      data: JSON.stringify({ data: { s: "BTCUSDT", c: "100", o: "90" } }),
+    });
+  }
 }
 
 const status = () => useTradingStore.getState().connectionStatus;
@@ -48,6 +54,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -96,5 +103,37 @@ describe("useBinanceWebSocket connection status (TR-11, RES-1)", () => {
 
     unmount();
     expect(status()).toBe("live");
+  });
+
+  it("treats a silent socket as a drop after 10 seconds and can reconnect", () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useBinanceWebSocket(["BTCUSDT"]));
+    act(() => MockWebSocket.instances[0].simulateOpen());
+    expect(status()).toBe("live");
+
+    // no message ever arrives → the watchdog closes the dead socket
+    act(() => vi.advanceTimersByTime(11_000));
+    expect(MockWebSocket.instances[0].readyState).toBe(MockWebSocket.CLOSED);
+    expect(status()).toBe("reconnecting");
+
+    // and the closed socket no longer blocks a fresh connection
+    act(() => result.current.reconnect());
+    expect(MockWebSocket.instances).toHaveLength(2);
+    expect(status()).toBe("connecting");
+  });
+
+  it("any incoming message resets the stale watchdog", () => {
+    vi.useFakeTimers();
+    renderHook(() => useBinanceWebSocket(["BTCUSDT"]));
+    const socket = MockWebSocket.instances[0];
+    act(() => socket.simulateOpen());
+
+    act(() => vi.advanceTimersByTime(9_000));
+    act(() => socket.simulateMessage());
+    act(() => vi.advanceTimersByTime(9_000));
+
+    // 18s since the socket opened, but only 9s since the last message
+    expect(status()).toBe("live");
+    expect(socket.readyState).toBe(MockWebSocket.OPEN);
   });
 });
