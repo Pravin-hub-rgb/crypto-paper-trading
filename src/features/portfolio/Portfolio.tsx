@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useTradingStore } from "../../store/useTradingStore";
-import { usePortfolio, type PositionRow } from "../../hooks/usePortfolio";
+import { usePortfolio, type PortfolioStats, type PositionRow } from "../../hooks/usePortfolio";
 import { EmptyState } from "../../components/EmptyState";
 import type { Trade } from "../../types/trading";
 
@@ -24,12 +24,51 @@ const pnlColour = (n: number) =>
 
 const shortName = (symbol: string) => symbol.replace("USDT", "");
 
+/** RES-1: the tooltip that marks any number frozen by a dead feed. */
+const STALE_TITLE = "Stale price — the feed is down";
+
+type SummaryItem = {
+  label: string;
+  value: string;
+  tone?: string;
+  hint?: string;
+  /** derived from live prices — greyed when the feed is down */
+  live?: boolean;
+};
+
+function summaryItems(p: PortfolioStats): SummaryItem[] {
+  return [
+    { label: "Cash", value: money(p.cash) },
+    { label: "Total equity", value: money(p.equity), live: true },
+    {
+      label: "Total P&L",
+      value: signedMoney(p.totalPnl),
+      tone: pnlColour(p.totalPnl),
+      live: true,
+    },
+    {
+      label: "Return",
+      value: pct(p.returnPct),
+      tone: pnlColour(p.returnPct),
+      live: true,
+    },
+    {
+      label: "Win rate",
+      value: p.winRate === null ? "—" : `${p.winRate.toFixed(1)}%`,
+      hint: p.winRate === null ? "No sells yet" : undefined,
+    },
+    { label: "Open positions", value: String(p.openPositions) },
+  ];
+}
+
 export default function Portfolio() {
   const activeTraderId = useAuthStore((state) => state.activeTraderId);
   const trader = useTradingStore((state) =>
     activeTraderId ? state.traders[activeTraderId] : undefined,
   );
   const dismissWelcome = useTradingStore((state) => state.dismissWelcome);
+  // RES-1: numbers built from live prices must never look live while the feed is down
+  const feedLive = useTradingStore((state) => state.connectionStatus === "live");
   const p = usePortfolio(activeTraderId);
 
   const showWelcome = Boolean(trader && !trader.settings.welcomeDismissed);
@@ -56,36 +95,24 @@ export default function Portfolio() {
             aria-label="Portfolio summary"
             className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"
           >
-            {[
-              { label: "Cash", value: money(p.cash) },
-              { label: "Total equity", value: money(p.equity) },
-              {
-                label: "Total P&L",
-                value: signedMoney(p.totalPnl),
-                tone: pnlColour(p.totalPnl),
-              },
-              {
-                label: "Return",
-                value: pct(p.returnPct),
-                tone: pnlColour(p.returnPct),
-              },
-              {
-                label: "Win rate",
-                value: p.winRate === null ? "—" : `${p.winRate.toFixed(1)}%`,
-                hint: p.winRate === null ? "No sells yet" : undefined,
-              },
-              { label: "Open positions", value: String(p.openPositions) },
-            ].map((item) => (
-              <div key={item.label} className={card}>
-                <p className="text-xs uppercase opacity-60">{item.label}</p>
-                <p
-                  className={`mt-1 text-lg font-semibold tabular-nums ${item.tone ?? ""}`}
+            {summaryItems(p).map((item) => {
+              const stale = !feedLive && item.live === true;
+              return (
+                <div
+                  key={item.label}
+                  className={card}
+                  title={stale ? STALE_TITLE : undefined}
                 >
-                  {item.value}
-                </p>
-                {item.hint && <p className="mt-0.5 text-xs opacity-60">{item.hint}</p>}
-              </div>
-            ))}
+                  <p className="text-xs uppercase opacity-60">{item.label}</p>
+                  <p
+                    className={`mt-1 text-lg font-semibold tabular-nums ${item.tone ?? ""} ${stale ? "opacity-50" : ""}`}
+                  >
+                    {item.value}
+                  </p>
+                  {item.hint && <p className="mt-0.5 text-xs opacity-60">{item.hint}</p>}
+                </div>
+              );
+            })}
           </section>
 
           {/* PORT-2: open positions */}
@@ -160,27 +187,35 @@ function WelcomeNote({ onDismiss }: { onDismiss: () => void }) {
 
 function PositionCells({ row }: { row: PositionRow }) {
   const pending = row.currentPrice === null;
+  // RES-1: price-derived cells go grey while the feed is down
+  const feedLive = useTradingStore((state) => state.connectionStatus === "live");
   const setSelectedSymbol = useTradingStore((state) => state.setSelectedSymbol);
   const setTradeSide = useTradingStore((state) => state.setTradeSide);
 
+  const stale = !pending && !feedLive;
+  const liveClass = stale ? "opacity-50" : "";
+
   return (
-    <tr className="border-b border-black/5 last:border-0 dark:border-white/5">
+    <tr
+      className="border-b border-black/5 last:border-0 dark:border-white/5"
+      title={stale ? STALE_TITLE : undefined}
+    >
       <td className="py-2 pr-4 font-semibold">{shortName(row.symbol)}</td>
       <td className="py-2 pr-4 tabular-nums">{row.quantity}</td>
       <td className="py-2 pr-4 tabular-nums">{money(row.avgEntry)}</td>
-      <td className="py-2 pr-4 tabular-nums">
+      <td className={`py-2 pr-4 tabular-nums ${pending ? "opacity-50" : liveClass}`}>
         {pending ? <span className="opacity-50">—</span> : money(row.currentPrice!)}
       </td>
-      <td className="py-2 pr-4 tabular-nums">
+      <td className={`py-2 pr-4 tabular-nums ${pending ? "opacity-50" : liveClass}`}>
         {pending ? <span className="opacity-50">—</span> : money(row.value!)}
       </td>
       <td
-        className={`py-2 pr-4 tabular-nums ${pending ? "opacity-50" : pnlColour(row.unrealizedPnl!)}`}
+        className={`py-2 pr-4 tabular-nums ${pending ? "opacity-50" : `${liveClass} ${pnlColour(row.unrealizedPnl!)}`}`}
       >
         {pending ? "—" : signedMoney(row.unrealizedPnl!)}
       </td>
       <td
-        className={`py-2 pr-4 tabular-nums ${pending ? "opacity-50" : pnlColour(row.unrealizedPnlPct!)}`}
+        className={`py-2 pr-4 tabular-nums ${pending ? "opacity-50" : `${liveClass} ${pnlColour(row.unrealizedPnlPct!)}`}`}
       >
         {pending ? "—" : pct(row.unrealizedPnlPct!)}
       </td>

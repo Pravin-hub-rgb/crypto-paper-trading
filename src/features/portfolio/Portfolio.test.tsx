@@ -19,6 +19,8 @@ beforeEach(() => {
     prices: {},
     selectedSymbol: "BTCUSDT",
     tradeSide: "BUY",
+    connectionStatus: "live",
+    feedUpdating: false,
   });
   // demo-6 has no trades; demo-1 has the worked example
   useAuthStore.setState({ activeTraderId: "demo-6" });
@@ -93,5 +95,48 @@ describe("sell action on positions (TR-9)", () => {
 
     expect(useTradingStore.getState().selectedSymbol).toBe("ETHUSDT");
     expect(useTradingStore.getState().tradeSide).toBe("SELL");
+  });
+});
+
+describe("stale prices (TR-11, RES-1)", () => {
+  beforeEach(() => {
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+    useTradingStore.setState({
+      prices: { ETHUSDT: { price: 3300, changePct24h: 0 } },
+    });
+  });
+
+  it("greys price-derived numbers with a stale marker while the feed is down", () => {
+    useTradingStore.setState({ connectionStatus: "reconnecting" });
+    renderPortfolio();
+
+    // summary: Total equity is live-derived → greyed and marked
+    const equityValue = screen.getByText("Total equity").nextElementSibling!;
+    expect(equityValue.className).toContain("opacity-50");
+    expect(
+      screen.getByText("Total equity").closest("div")!.getAttribute("title"),
+    ).toBe("Stale price — the feed is down");
+
+    // Cash is not price-derived → stays untouched
+    const cashValue = screen.getByText("Cash").nextElementSibling!;
+    expect(cashValue.className).not.toContain("opacity-50");
+
+    // position row: current price / value / P&L cells go grey
+    const row = screen.getByRole("link", { name: "Sell ETH" }).closest("tr")!;
+    expect(row.getAttribute("title")).toBe("Stale price — the feed is down");
+    expect(row.textContent).toContain("3,300.00");
+  });
+
+  it("shows the same numbers normally again once the feed is live", () => {
+    renderPortfolio();
+
+    const equityValue = screen.getByText("Total equity").nextElementSibling!;
+    expect(equityValue.className).not.toContain("opacity-50");
+    expect(
+      screen.getByText("Total equity").closest("div")!.getAttribute("title"),
+    ).toBeNull();
+
+    const row = screen.getByRole("link", { name: "Sell ETH" }).closest("tr")!;
+    expect(row.getAttribute("title")).toBeNull();
   });
 });
