@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import History from "./History";
@@ -76,5 +76,52 @@ describe("empty history (TR-12, EMP-2)", () => {
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.getByText(/No trades yet/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Make your first trade" })).toBeTruthy();
+  });
+});
+
+describe("history filters (TR-12, HIST-2)", () => {
+  it("narrows the list as filters are combined", () => {
+    renderHistory();
+    expect(dataRows()).toHaveLength(3);
+
+    // side = SELL → just the one sell
+    fireEvent.change(screen.getByLabelText("Side"), { target: { value: "SELL" } });
+    expect(dataRows()).toHaveLength(1);
+    expect(dataRows()[0].textContent).toContain("+393.40");
+
+    // + a date range that excludes it → no matches, but the controls stay up
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-12-11" } });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByText("No trades match these filters.")).toBeTruthy();
+    expect(screen.getByLabelText("Side")).toBeTruthy();
+  });
+
+  it("offers only the coins this trader actually traded and filters by coin", () => {
+    // demo-5 bought ETH, BNB and DOGE
+    useAuthStore.setState({ activeTraderId: "demo-5" });
+    renderHistory();
+
+    const coin = screen.getByLabelText("Coin") as HTMLSelectElement;
+    // same coins as the trader's trades (order follows the newest-first list)
+    expect([...coin.options].map((option) => option.value).sort()).toEqual(
+      ["", "BNBUSDT", "DOGEUSDT", "ETHUSDT"].sort(),
+    );
+
+    fireEvent.change(coin, { target: { value: "BNBUSDT" } });
+    expect(dataRows()).toHaveLength(1);
+    expect(dataRows()[0].textContent).toContain("BNB");
+  });
+
+  it("filters profit and loss on the Result select", () => {
+    renderHistory();
+
+    fireEvent.change(screen.getByLabelText("Result"), { target: { value: "profit" } });
+    expect(dataRows()).toHaveLength(1);
+    expect(dataRows()[0].textContent).toContain("+393.40");
+
+    // demo-1 has no losing sell → nothing matches
+    fireEvent.change(screen.getByLabelText("Result"), { target: { value: "loss" } });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByText("No trades match these filters.")).toBeTruthy();
   });
 });
