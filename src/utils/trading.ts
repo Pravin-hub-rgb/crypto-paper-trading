@@ -2,6 +2,50 @@ import type { Position, Side, Symbol, Trade } from "../types/trading";
 
 const isBuy = (side: Side): boolean => side === "BUY";
 
+/** TR-12 (HIST-2): every field is optional; fields combine with AND. */
+export type TradeFilter = {
+  /** exact coin, e.g. "ETHUSDT" */
+  symbol?: Symbol;
+  /** exact side */
+  side?: Side;
+  /** inclusive first day, "YYYY-MM-DD" */
+  from?: string;
+  /** inclusive last day, "YYYY-MM-DD" */
+  to?: string;
+  /** realized result — sells only (buys have no realized P&L) */
+  result?: "profit" | "loss";
+};
+
+/**
+ * Pure filtering of a trader's trades (HIST-2): coin, side, date range and
+ * profit/loss, combined. An empty filter returns every trade (a new array —
+ * the input is never reordered or mutated).
+ *
+ * Dates compare as UTC calendar days (the ISO date prefix of the timestamp),
+ * so `from` and `to` are both inclusive. `result` applies to sells only: a
+ * buy has `realizedPnL: null`, and a break-even sell (exactly 0) counts as
+ * neither profit nor loss.
+ */
+export function filterTrades(trades: Trade[], filter: TradeFilter): Trade[] {
+  return trades.filter((trade) => {
+    if (filter.symbol !== undefined && trade.symbol !== filter.symbol) return false;
+    if (filter.side !== undefined && trade.side !== filter.side) return false;
+
+    const day = trade.timestamp.slice(0, 10);
+    if (filter.from && day < filter.from) return false;
+    if (filter.to && day > filter.to) return false;
+
+    if (filter.result !== undefined) {
+      const pnl = trade.realizedPnL;
+      if (pnl === null) return false;
+      if (filter.result === "profit" && pnl <= 0) return false;
+      if (filter.result === "loss" && pnl >= 0) return false;
+    }
+
+    return true;
+  });
+}
+
 export function getPositions(trades: Trade[]): Position[] {
   const netBySymbol = new Map<Symbol, number>();
 

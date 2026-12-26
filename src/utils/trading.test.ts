@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   buyCost,
   feeFor,
+  filterTrades,
   getPositions,
   positionAverageEntry,
   realizedPnL,
   round2,
   sellProceeds,
   weightedAverageEntry,
+  type TradeFilter,
 } from "./trading";
 import type { Trade } from "../types/trading";
 
@@ -106,5 +108,71 @@ describe("positionAverageEntry (TR-9)", () => {
     // in raw floats 0.1 + 0.2 − 0.3 = 5.55e-17, which must not leave a ghost row
     expect(getPositions(trades)).toEqual([]);
     expect(positionAverageEntry(trades)).toBe(0);
+  });
+});
+
+describe("filterTrades (TR-12, HIST-2)", () => {
+  const t = (overrides: Partial<Trade> & { id: string }): Trade => ({
+    traderId: "t1",
+    symbol: "ETHUSDT",
+    side: "BUY",
+    quantity: 1,
+    price: 100,
+    fee: 0.1,
+    timestamp: "2026-12-05T10:00:00Z",
+    realizedPnL: null,
+    ...overrides,
+  });
+
+  const trades: Trade[] = [
+    t({ id: "b1", timestamp: "2026-12-01T10:00:00Z" }),
+    t({ id: "b2", symbol: "BTCUSDT", price: 60000, timestamp: "2026-12-05T10:00:00Z" }),
+    t({ id: "s1", side: "SELL", timestamp: "2026-12-10T12:00:00Z", realizedPnL: 393.4 }),
+    t({ id: "s2", side: "SELL", timestamp: "2026-12-15T08:00:00Z", realizedPnL: -120.5 }),
+    t({ id: "s3", side: "SELL", symbol: "BTCUSDT", price: 64000, timestamp: "2026-12-20T09:00:00Z", realizedPnL: 0 }),
+  ];
+
+  const ids = (filter: TradeFilter) => filterTrades(trades, filter).map((x) => x.id);
+
+  it("returns everything for an empty filter, without touching the input", () => {
+    expect(ids({})).toEqual(["b1", "b2", "s1", "s2", "s3"]);
+    expect(filterTrades(trades, {})).not.toBe(trades);
+    expect(trades.map((x) => x.id)).toEqual(["b1", "b2", "s1", "s2", "s3"]);
+  });
+
+  it("filters by coin", () => {
+    expect(ids({ symbol: "BTCUSDT" })).toEqual(["b2", "s3"]);
+  });
+
+  it("filters by side", () => {
+    expect(ids({ side: "SELL" })).toEqual(["s1", "s2", "s3"]);
+    expect(ids({ side: "BUY" })).toEqual(["b1", "b2"]);
+  });
+
+  it("filters by date range, both ends inclusive", () => {
+    expect(ids({ from: "2026-12-05", to: "2026-12-10" })).toEqual(["b2", "s1"]);
+    expect(ids({ from: "2026-12-11" })).toEqual(["s2", "s3"]);
+    expect(ids({ to: "2026-12-01" })).toEqual(["b1"]);
+  });
+
+  it("filters profit and loss on sells only", () => {
+    // buys have no realized P&L, and a break-even sell (0) is neither
+    expect(ids({ result: "profit" })).toEqual(["s1"]);
+    expect(ids({ result: "loss" })).toEqual(["s2"]);
+  });
+
+  it("combines filters with AND (the ticket's combined-filters test)", () => {
+    expect(
+      ids({
+        symbol: "ETHUSDT",
+        side: "SELL",
+        from: "2026-12-01",
+        to: "2026-12-31",
+        result: "profit",
+      }),
+    ).toEqual(["s1"]);
+
+    // BTC + SELL + a range that only contains a BTC buy → nothing
+    expect(ids({ symbol: "BTCUSDT", side: "SELL", to: "2026-12-10" })).toEqual([]);
   });
 });
