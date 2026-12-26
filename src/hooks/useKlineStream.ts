@@ -16,16 +16,23 @@ const BASE_URL = import.meta.env.VITE_BINANCE_WS_URL || "wss://stream.binance.co
 export function useKlineStream(
   symbol: string,
   interval: KlineInterval,
-  onUpdate: (candle: Candle, isFinal: boolean) => void
+  onUpdate: (candle: Candle, isFinal: boolean) => void,
+  onReconnect?: () => void
 ) {
   const onUpdateRef = useRef(onUpdate);
   useEffect(() => {
     onUpdateRef.current = onUpdate;
   }, [onUpdate]);
 
+  const onReconnectRef = useRef(onReconnect);
+  useEffect(() => {
+    onReconnectRef.current = onReconnect;
+  }, [onReconnect]);
+
   useEffect(() => {
     let disposed = false;
     let attempt = 0;
+    let everOpened = false;
     let ws: WebSocket | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -35,6 +42,10 @@ export function useKlineStream(
 
       ws.onopen = () => {
         attempt = 0; // a healthy socket forgets the backoff history
+        // RES-3: candles may have been missed while we were away — tell the
+        // caller to backfill from REST (the first open has no gap to fill)
+        if (everOpened) onReconnectRef.current?.();
+        everOpened = true;
       };
 
       ws.onmessage = (event) => {

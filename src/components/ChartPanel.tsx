@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import TradingCharts from "./TradingCharts";
 import { fetchKlines, type KlineInterval } from "../services/binance";
 import { useKlineStream } from "../hooks/useKlineStream";
@@ -48,19 +48,33 @@ export default function ChartPanel({ symbol = "BTCUSDT" }: ChartPanelProps) {
 function ChartCanvas({ symbol, interval }: { symbol: string; interval: KlineInterval }) {
   const [data, setData] = useState<Candle[]>([]);
   const [tick, setTick] = useState<Candle | null>(null);
+  const historyRequestRef = useRef<AbortController | null>(null);
 
-  // Load historical klines once per mount (coin or timeframe change remounts this)
-  useEffect(() => {
+  // REST history load: one request at a time, aborted on unmount/supersede
+  const loadHistory = useCallback(() => {
+    historyRequestRef.current?.abort();
     const controller = new AbortController();
+    historyRequestRef.current = controller;
 
     fetchKlines(symbol, interval, 100, controller.signal)
       .then((history) => setData(history))
       .catch((err) => {
-        if (err.name !== 'AbortError') console.error(err);
+        if (err.name !== "AbortError") console.error(err);
       });
-
-    return () => controller.abort();
   }, [symbol, interval]);
+
+  // Load historical klines once per mount (coin or timeframe change remounts this)
+  useEffect(() => {
+    loadHistory();
+    return () => historyRequestRef.current?.abort();
+  }, [loadHistory]);
+
+  // RES-3: the socket dropped and came back — candles were missed in between,
+  // so reload history from REST. TradingCharts applies it with setData(), a
+  // full replace that closes the gap before live ticks resume.
+  const handleKlineReconnect = useCallback(() => {
+    loadHistory();
+  }, [loadHistory]);
 
   // Live tick: forwarded to the chart, which applies it with series.update()
   const handleKlineUpdate = useCallback((newCandle: Candle, _isFinal: boolean) => {
@@ -68,7 +82,7 @@ function ChartCanvas({ symbol, interval }: { symbol: string; interval: KlineInte
   }, []);
 
   // Connect live WebSocket stream
-  useKlineStream(symbol, interval, handleKlineUpdate);
+  useKlineStream(symbol, interval, handleKlineUpdate, handleKlineReconnect);
 
   return <TradingCharts data={data} tick={tick} />;
 }

@@ -113,4 +113,19 @@ describe("useKlineStream reconnect (TR-11)", () => {
     expect(MockWebSocket.instances).toHaveLength(1);
     expect(openSockets()).toHaveLength(0);
   });
+
+  it("signals onReconnect only after a real re-open, never on the first open (RES-3)", () => {
+    vi.useFakeTimers();
+    const onReconnect = vi.fn();
+    renderHook(() => useKlineStream("BTCUSDT", "1m", () => {}, onReconnect));
+
+    act(() => MockWebSocket.instances[0].onopen?.());
+    expect(onReconnect).not.toHaveBeenCalled();
+
+    // drop → backoff retry → second socket opens → backfill time
+    act(() => MockWebSocket.instances[0].simulateDrop());
+    act(() => vi.advanceTimersByTime(1000));
+    act(() => MockWebSocket.instances[1].onopen?.());
+    expect(onReconnect).toHaveBeenCalledTimes(1);
+  });
 });
