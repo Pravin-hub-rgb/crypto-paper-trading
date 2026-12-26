@@ -7,6 +7,7 @@ import Portfolio from "./features/portfolio/Portfolio";
 import History from "./features/history/History";
 import Settings from "./features/settings/Settings";
 import { useBinanceWebSocket } from "./hooks/useBinanceWebSocket";
+import { useConnectionMonitor } from "./hooks/useConnectionMonitor";
 import { COINS } from "./constants/coins";
 import Signup from "./features/auth/Signup";
 import { ProtectedRoute } from "./components/ProtectedRoute";
@@ -14,7 +15,8 @@ import { ProtectedRoute } from "./components/ProtectedRoute";
 const symbols = COINS.map((c) => c.symbol)
 
 function App() {
-  useBinanceWebSocket(symbols);
+  const { reconnect } = useBinanceWebSocket(symbols);
+  useConnectionMonitor(reconnect);
   return (
     <>
     <Routes>

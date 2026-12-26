@@ -81,6 +81,12 @@ export function migratePersisted(persisted: unknown): PersistedState {
   return { traders, trades: [...SEED_TRADES, ...userTrades] };
 }
 
+export type ConnectionStatus =
+  | "connecting"
+  | "live"
+  | "reconnecting"
+  | "offline";
+
 type TradingState = {
   prices: Partial<Record<Symbol, Price>>;
   updatePrice: (symbol: Symbol, price: number, changePct24h: number) => void;
@@ -114,6 +120,8 @@ type TradingState = {
    * appends a SELL trade. Average entry comes from history, never edited.
    */
   sell: (symbol: Symbol, quantity: number) => SellResult;
+  connectionStatus: ConnectionStatus;
+  setConnectionStatus: (status: ConnectionStatus) => void;
 };
 
 export const useTradingStore = create<TradingState>()(
@@ -323,6 +331,8 @@ export const useTradingStore = create<TradingState>()(
 
         return { ok: true, trade };
       },
+      connectionStatus: "connecting",
+      setConnectionStatus: (status) => set({ connectionStatus: status }),
     }),
     {
       name: "trading-store",

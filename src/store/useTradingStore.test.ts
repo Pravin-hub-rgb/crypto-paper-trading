@@ -643,3 +643,25 @@ describe("sell (TR-9)", () => {
     expect(stored.state).not.toHaveProperty("selectedSymbol");
   });
 });
+
+describe("connectionStatus (TR-11)", () => {
+  it("starts at connecting and moves with setConnectionStatus", () => {
+    expect(getState().connectionStatus).toBe("connecting");
+
+    getState().setConnectionStatus("live");
+    expect(getState().connectionStatus).toBe("live");
+
+    getState().setConnectionStatus("reconnecting");
+    expect(getState().connectionStatus).toBe("reconnecting");
+
+    getState().setConnectionStatus("offline");
+    expect(getState().connectionStatus).toBe("offline");
+  });
+
+  it("never persists the connection status (live data stays out of localStorage)", () => {
+    getState().setConnectionStatus("offline");
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
+    expect(stored.state).not.toHaveProperty("connectionStatus");
+  });
+});
