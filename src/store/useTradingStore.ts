@@ -49,6 +49,7 @@ type PersistedState = {
  *                     matches SEED_TRADES (see seedCash.test)
  * - user-created traders → untouched, they have no trades
  * - every trader    → gains `settings` (v5), keeping any flag already set
+ * - every trader    → gains `resetCount` (v8), old payloads start at 0
  *
  * Seed trades are regenerated whenever the seed data changes (that is why the
  * persist version gets bumped with it). Seeds have ids `t-1…t-N`; any trade with
@@ -86,6 +87,8 @@ export function migratePersisted(persisted: unknown): PersistedState {
       settings: { welcomeDismissed: previouslyDismissed.has(id) },
       // old data has no watchlist at all → give it an empty one
       watchlist: previousWatchlists.get(id) ?? trader.watchlist ?? [],
+      // v8: payloads written before TR-16 have no resetCount → start at 0
+      resetCount: trader.resetCount ?? 0,
     };
   }
 
@@ -186,6 +189,7 @@ export const useTradingStore = create<TradingState>()(
             password: "test123",
             nickname: `Test_${id.slice(0, 6)}`,
             cash: 10000,
+            resetCount: 0,
             joinedAt: Date.now(),
             isDemo: false,
             settings: { welcomeDismissed: false },
@@ -228,6 +232,7 @@ export const useTradingStore = create<TradingState>()(
           password: input.password,
           nickname: input.nickname,
           cash: 10000,
+          resetCount: 0,
           joinedAt: Date.now(),
           isDemo: false,
           settings: { welcomeDismissed: false },
@@ -478,7 +483,7 @@ export const useTradingStore = create<TradingState>()(
         trades: state.trades,
         alerts: state.alerts,
       }),
-      version: 7,
+      version: 8,
       migrate: (persisted) => migratePersisted(persisted),
     },
   ),

@@ -240,7 +240,7 @@ describe("persistence (partialize)", () => {
     useTradingStore.setState((state) => ({ trades: [...state.trades, newTrade] }));
 
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
-    expect(stored.version).toBe(7);
+    expect(stored.version).toBe(8);
     expect(stored.state.trades).toHaveLength(SEED_TRADES.length + 1);
     expect(stored.state.trades).toContainEqual(newTrade);
     // live prices still never written
@@ -248,7 +248,7 @@ describe("persistence (partialize)", () => {
   });
 });
 
-describe("migratePersisted (old persisted data → v7)", () => {
+describe("migratePersisted (old persisted data → v8)", () => {
   it("fills in trades when the old payload only had traders", () => {
     const oldPayload = { traders: SEED_TRADERS };
 
@@ -268,7 +268,7 @@ describe("migratePersisted (old persisted data → v7)", () => {
     expect(result.traders["demo-1"].cash).toBe(4187.2);
   });
 
-  it("keeps user-created traders, only adding the new settings field", () => {
+  it("keeps user-created traders, adding the new settings and resetCount fields", () => {
     const mine = {
       id: "user-1",
       username: "me",
@@ -286,6 +286,7 @@ describe("migratePersisted (old persisted data → v7)", () => {
       ...mine,
       settings: { welcomeDismissed: false },
       watchlist: [],
+      resetCount: 0,
     });
     expect(result.trades).toEqual(SEED_TRADES);
   });
@@ -465,7 +466,7 @@ describe("buy (TR-8)", () => {
     expect(getState().buy("ETHUSDT", 0.5).ok).toBe(true);
 
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
-    expect(stored.version).toBe(7);
+    expect(stored.version).toBe(8);
     expect(stored.state.trades.at(-1)).toMatchObject({
       traderId: "demo-1",
       symbol: "ETHUSDT",
@@ -633,7 +634,7 @@ describe("sell (TR-9)", () => {
     expect(getState().sell("ETHUSDT", 1).ok).toBe(true);
 
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
-    expect(stored.version).toBe(7);
+    expect(stored.version).toBe(8);
     expect(stored.state.trades.at(-1)).toMatchObject({
       traderId: "demo-1",
       symbol: "ETHUSDT",

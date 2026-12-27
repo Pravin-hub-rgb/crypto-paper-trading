@@ -1,17 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildLeaderboard,
   buyCost,
   feeFor,
   filterTrades,
   getPositions,
+  holdingsValueFor,
   positionAverageEntry,
   realizedPnL,
+  returnPctFor,
   round2,
   sellProceeds,
   weightedAverageEntry,
+  winRateFor,
   type TradeFilter,
 } from "./trading";
-import type { Trade } from "../types/trading";
+import type { Trade, Trader } from "../types/trading";
 
 const trade = (
   id: string,
@@ -174,5 +178,174 @@ describe("filterTrades (TR-12, HIST-2)", () => {
 
     // BTC + SELL + a range that only contains a BTC buy → nothing
     expect(ids({ symbol: "BTCUSDT", side: "SELL", to: "2026-12-10" })).toEqual([]);
+  });
+});
+
+describe("extracted portfolio math (TR-16, reused from TR-6)", () => {
+  it("holdingsValueFor prices open positions and ignores unpriced coins", () => {
+    const trades = [trade("b1", "BUY", 2, 3000)]; // 2 ETH open
+
+    expect(holdingsValueFor(trades, { ETHUSDT: 3300 })).toBe(6600);
+    expect(holdingsValueFor(trades, {})).toBe(0); // price not loaded yet
+    expect(holdingsValueFor(trades, { ETHUSDT: null })).toBe(0);
+  });
+
+  it("returnPctFor measures equity against the $10,000 start", () => {
+    expect(returnPctFor(11000)).toBeCloseTo(10);
+    expect(returnPctFor(9500)).toBeCloseTo(-5);
+    expect(returnPctFor(10000)).toBe(0);
+  });
+
+  it("winRateFor is null with no sells and counts wins over sells", () => {
+    expect(winRateFor([trade("b1", "BUY", 1, 3000)])).toBeNull();
+
+    // 1 win, 1 loss, 1 break-even → 1 of 3 (a 0 counts as neither)
+    expect(
+      winRateFor([
+        trade("s1", "SELL", 1, 3500, 10),
+        trade("s2", "SELL", 1, 2900, -5),
+        trade("s3", "SELL", 1, 3000, 0),
+      ]),
+    ).toBeCloseTo(100 / 3, 5);
+  });
+});
+
+describe("buildLeaderboard (TR-16, LB-1/LB-2/LB-5)", () => {
+  const mkTrader = (
+    id: string,
+    nickname: string,
+    cash: number,
+    joinedAt: number,
+  ): Trader => ({
+    id,
+    username: `${id}_name`, // private — must never reach a row (LB-5)
+    password: "pw",
+    nickname,
+    cash,
+    resetCount: 0,
+    joinedAt,
+    isDemo: false,
+    settings: { welcomeDismissed: false },
+    watchlist: [],
+  });
+
+  // a SELL-only history leaves no open position, so equity === cash
+  const lbTrade = (traderId: string, overrides: Partial<Trade> = {}): Trade => ({
+    id: `lb-${traderId}`,
+    traderId,
+    symbol: "ETHUSDT",
+    side: "SELL",
+    quantity: 1,
+    price: 100,
+    fee: 0.1,
+    timestamp: "2026-12-25T00:00:00Z",
+    realizedPnL: 1,
+    ...overrides,
+  });
+
+  it("ranks by return %, best first, with sequential ranks", () => {
+    const traders = {
+      alice: mkTrader("alice", "Alice", 10500, 3), // +5%
+      bob: mkTrader("bob", "Bob", 11000, 1), // +10%
+      carol: mkTrader("carol", "Carol", 9500, 2), // −5%
+    };
+    const trades = [lbTrade("alice"), lbTrade("bob"), lbTrade("carol")];
+
+    const { rows, total } = buildLeaderboard(traders, trades, {});
+
+    expect(rows.map((row) => row.nickname)).toEqual(["Bob", "Alice", "Carol"]);
+    expect(rows.map((row) => row.rank)).toEqual([1, 2, 3]);
+    expect(rows[0].returnPct).toBeCloseTo(10);
+    expect(rows[1].returnPct).toBeCloseTo(5);
+    expect(rows[2].returnPct).toBeCloseTo(-5);
+    expect(total).toBe(3);
+  });
+
+  it("breaks an exact tie by earlier join date", () => {
+    const traders = {
+      late: mkTrader("late", "Late", 10000, 100), // 0%
+      early: mkTrader("early", "Early", 10000, 50), // 0%, joined first
+    };
+    const trades = [lbTrade("late"), lbTrade("early")];
+
+    const { rows } = buildLeaderboard(traders, trades, {});
+
+    expect(rows.map((row) => row.nickname)).toEqual(["Early", "Late"]);
+    expect(rows.map((row) => row.rank)).toEqual([1, 2]);
+  });
+
+  it("leaves traders with no trades unranked but still counts them (LB-2)", () => {
+    const traders = {
+      alice: mkTrader("alice", "Alice", 10500, 1),
+      dave: mkTrader("dave", "Dave", 10000, 2), // never traded
+    };
+
+    const { rows, total } = buildLeaderboard(traders, [lbTrade("alice")], {});
+
+    expect(rows.map((row) => row.nickname)).toEqual(["Alice"]);
+    expect(total).toBe(2);
+  });
+
+  it("carries the win rate: null with no sells, else wins over sells", () => {
+    const traders = {
+      hodler: mkTrader("hodler", "Hodler", 10000, 1),
+      split: mkTrader("split", "Split", 10000, 2),
+    };
+    const trades = [
+      lbTrade("hodler", { side: "BUY", realizedPnL: null }), // buys only
+      lbTrade("split", { id: "s1", realizedPnL: 10 }),
+      lbTrade("split", { id: "s2", realizedPnL: -5 }),
+      lbTrade("split", { id: "s3", realizedPnL: 0 }),
+    ];
+
+    const { rows } = buildLeaderboard(traders, trades, {});
+
+    expect(rows.find((row) => row.nickname === "Hodler")?.winRate).toBeNull();
+    expect(rows.find((row) => row.nickname === "Split")?.winRate).toBeCloseTo(
+      100 / 3,
+      5,
+    );
+  });
+
+  it("re-ranks as prices move — the whole point of the board", () => {
+    const traders = {
+      ann: mkTrader("ann", "Ann", 9000, 1), // holds 10 BTC
+      bob: mkTrader("bob", "Bob", 10400, 2), // holds 1 BTC
+    };
+    const trades = [
+      lbTrade("ann", {
+        side: "BUY",
+        symbol: "BTCUSDT",
+        quantity: 10,
+        realizedPnL: null,
+      }),
+      lbTrade("bob", {
+        side: "BUY",
+        symbol: "BTCUSDT",
+        quantity: 1,
+        realizedPnL: null,
+      }),
+    ];
+
+    // BTC at 100: Ann 10,000 (0%) vs Bob 10,500 (+5%) → Bob first
+    const cheap = buildLeaderboard(traders, trades, {
+      BTCUSDT: { price: 100 },
+    });
+    expect(cheap.rows.map((row) => row.nickname)).toEqual(["Bob", "Ann"]);
+
+    // BTC at 200: Ann 11,000 (+10%) vs Bob 10,600 (+6%) → Ann first
+    const rich = buildLeaderboard(traders, trades, {
+      BTCUSDT: { price: 200 },
+    });
+    expect(rich.rows.map((row) => row.nickname)).toEqual(["Ann", "Bob"]);
+  });
+
+  it("carries nicknames only — never usernames (LB-5)", () => {
+    const traders = { alice: mkTrader("alice", "Alice", 10500, 1) };
+
+    const { rows } = buildLeaderboard(traders, [lbTrade("alice")], {});
+
+    expect(Object.keys(rows[0])).not.toContain("username");
+    expect(rows[0].nickname).toBe("Alice");
   });
 });

@@ -19,6 +19,8 @@ export type Trader = {
   password: string;
   nickname: string;
   cash: number;
+  /** TR-16 (A3/SET-5): shown on the leaderboard, +1 by TR-18's reset. */
+  resetCount: number;
   joinedAt: number;
   isDemo: boolean;
   settings: TraderSettings;

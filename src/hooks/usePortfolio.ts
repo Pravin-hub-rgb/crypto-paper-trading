@@ -2,7 +2,13 @@ import { useMemo } from "react";
 import { useShallow } from "zustand/shallow";
 import type { Symbol, Trade } from "../types/trading";
 import { useTradingStore } from "../store/useTradingStore";
-import { getPositions, positionAverageEntry } from "../utils/trading";
+import {
+  getPositions,
+  holdingsValueFor,
+  positionAverageEntry,
+  returnPctFor,
+  winRateFor,
+} from "../utils/trading";
 
 export interface PositionRow {
   symbol: Symbol;
@@ -78,9 +84,8 @@ export function usePortfolio(activeTraderId: string | null) {
       }
     }
 
-    // one pass over the open positions: rows for the table, plus totals
+    // one pass over the open positions: rows for the table + unrealized P&L
     let unrealized = 0;
-    let totalHoldingsValue = 0;
     const positions: PositionRow[] = getPositions(traderTrades).map(
       (position) => {
         const avgEntry = positionAverageEntry(
@@ -100,7 +105,6 @@ export function usePortfolio(activeTraderId: string | null) {
             : ((currentPrice - avgEntry) / avgEntry) * 100;
 
         if (currentPrice !== null) {
-          totalHoldingsValue += currentPrice * position.quantity;
           unrealized += (currentPrice - avgEntry) * position.quantity;
         }
 
@@ -116,17 +120,15 @@ export function usePortfolio(activeTraderId: string | null) {
       },
     );
 
-    const equity = cash + totalHoldingsValue;
-    const returnPct = ((equity - 10000) / 10000) * 100;
+    // TR-16: shared money helpers — the leaderboard ranks with these same numbers
+    const holdingsValue = holdingsValueFor(traderTrades, heldPrices);
+    const equity = cash + holdingsValue;
+    const returnPct = returnPctFor(equity);
+    const winRate = winRateFor(traderTrades);
 
     const sells = traderTrades.filter(
       (trade) => trade.realizedPnL !== null,
     );
-    const winRate =
-      sells.length === 0
-        ? null
-        : (sells.filter((trade) => (trade.realizedPnL ?? 0) > 0).length /
-            sells.length) * 100;
 
     const bestTrade = sells.length
       ? sells.reduce((best, trade) =>
@@ -141,7 +143,7 @@ export function usePortfolio(activeTraderId: string | null) {
 
     return {
       cash,
-      holdingsValue: totalHoldingsValue,
+      holdingsValue,
       equity,
       totalPnl: realized + unrealized,
       returnPct,

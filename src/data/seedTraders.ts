@@ -41,6 +41,7 @@ const seedList: Trader[] = NICKNAMES.map((nickname, index) => {
     nickname,
     joinedAt: JOIN_START + index * ONE_DAY,
     cash: SEED_CASH[`demo-${index + 1}`] ?? 10000,
+    resetCount: 0,
     isDemo: true,
     settings: { welcomeDismissed: false },
     watchlist: []
