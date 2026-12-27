@@ -2,6 +2,8 @@ import {
   createChart,
   ColorType,
   CandlestickSeries,
+  LineSeries,
+  type IChartApi,
   type ISeriesApi,
 } from "lightweight-charts";
 import { useEffect, useRef } from "react";
@@ -12,14 +14,18 @@ interface TradingChartsProps {
   data?: Candle[];
   /** Latest live candle from the kline stream — applied with update(). */
   tick?: Candle | null;
+  /** Optional indicator series (e.g. the SMA from TR-14), aligned with `times`. */
+  indicators?: { values: (number | null)[]; times: number[] };
 }
 
 const token = (styles: CSSStyleDeclaration, name: string, fallback: string) =>
   styles.getPropertyValue(name).trim() || fallback;
 
-export default function TradingCharts({ data = [], tick = null }: TradingChartsProps) {
+export default function TradingCharts({ data = [], tick = null, indicators }: TradingChartsProps) {
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
+  const indicatorSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const chartRef = useRef<IChartApi | null>(null);
 
   useEffect(() => {
     const container = chartContainerRef.current;
@@ -44,6 +50,7 @@ export default function TradingCharts({ data = [], tick = null }: TradingChartsP
       height: 300,
     });
 
+    chartRef.current = chart;
     seriesRef.current = chart.addSeries(CandlestickSeries, {
       upColor: profit,
       downColor: loss,
@@ -63,9 +70,22 @@ export default function TradingCharts({ data = [], tick = null }: TradingChartsP
     return () => {
       observer?.disconnect();
       chart.remove();
+      chartRef.current = null;
       seriesRef.current = null;
     };
   }, []);
+
+  // TR-14: create the indicator line series once an indicator is provided
+  useEffect(() => {
+    if (!indicators || indicatorSeriesRef.current || !chartRef.current) return;
+    const container = chartContainerRef.current;
+    if (!container) return;
+    const styles = getComputedStyle(container);
+    const profit = token(styles, "--color-profit", "#22C55E");
+    indicatorSeriesRef.current = chartRef.current.addSeries(LineSeries, {
+      color: profit,
+    });
+  }, [indicators]);
 
   // History: full replace, only when it changes (fetch, coin or timeframe switch)
   useEffect(() => {
@@ -77,6 +97,21 @@ export default function TradingCharts({ data = [], tick = null }: TradingChartsP
     if (!tick || data.length === 0) return;
     seriesRef.current?.update(tick as never);
   }, [tick, data.length]);
+
+  // Feed the indicator values (nulls skipped) onto the line series;
+  // when the indicator is toggled off, clear the line instead of keeping it
+  useEffect(() => {
+    const series = indicatorSeriesRef.current;
+    if (!series) return;
+    if (!indicators) {
+      series.setData([]);
+      return;
+    }
+    const points = indicators.times
+      .map((time, i) => ({ time, value: indicators.values[i] }))
+      .filter((p) => p.value !== null && p.value !== undefined);
+    series.setData(points as never[]);
+  }, [indicators]);
 
   return <div ref={chartContainerRef}></div>;
 }

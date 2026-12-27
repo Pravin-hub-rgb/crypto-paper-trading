@@ -1,8 +1,10 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import TradingCharts from "./TradingCharts";
+import IndicatorPane from "./IndicatorPane";
 import { fetchKlines, type KlineInterval } from "../services/binance";
 import { useKlineStream } from "../hooks/useKlineStream";
 import { usePageVisible } from "../hooks/usePageVisible";
+import { sma, rsi, macd, type MacdPoint } from "../utils/indicators";
 import type { Candle } from "../types/charts";
 
 const TIMEFRAMES: { label: string; value: KlineInterval }[] = [
@@ -17,8 +19,27 @@ interface ChartPanelProps {
   symbol?: string;
 }
 
+interface IndicatorToggles {
+  sma: boolean;
+  rsi: boolean;
+  macd: boolean;
+}
+
+// the indicator series computed from the accumulated closes of finished candles
+interface IndicatorState {
+  times: number[];
+  sma: (number | null)[];
+  rsi: (number | null)[];
+  macd: (MacdPoint | null)[];
+}
+
 export default function ChartPanel({ symbol = "BTCUSDT" }: ChartPanelProps) {
   const [interval, setInterval] = useState<KlineInterval>("1m");
+  const [indicators, setIndicators] = useState<IndicatorToggles>({
+    sma: false,
+    rsi: false,
+    macd: false,
+  });
 
   return (
     <div className="flex flex-col border border-white/10 rounded-lg bg-black/40 p-4">
@@ -40,16 +61,61 @@ export default function ChartPanel({ symbol = "BTCUSDT" }: ChartPanelProps) {
           ))}
         </div>
       </div>
+      {/* TR-14: indicator toggles, off by default (per the ticket) */}
+      <div className="flex items-center gap-3 mb-4">
+        <span className="text-xs text-gray-400">Indicators:</span>
+        {(
+          [
+            { key: "sma", label: "SMA20" },
+            { key: "rsi", label: "RSI14" },
+            { key: "macd", label: "MACD" },
+          ] as const
+        ).map(({ key, label }) => (
+          <button
+            key={key}
+            onClick={() => setIndicators((prev) => ({ ...prev, [key]: !prev[key] }))}
+            aria-pressed={indicators[key]}
+            className={`px-2 py-0.5 rounded text-xs font-medium transition-colors ${
+              indicators[key]
+                ? "bg-blue-600 text-white"
+                : "bg-white/5 text-gray-400 hover:text-white"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       {/* key remounts the canvas on coin/timeframe change, so history and tick state reset cleanly */}
-      <ChartCanvas key={`${symbol}-${interval}`} symbol={symbol} interval={interval} />
+      <ChartCanvas
+        key={`${symbol}-${interval}`}
+        symbol={symbol}
+        interval={interval}
+        showSma={indicators.sma}
+        showRsi={indicators.rsi}
+        showMacd={indicators.macd}
+      />
     </div>
   );
 }
 
-function ChartCanvas({ symbol, interval }: { symbol: string; interval: KlineInterval }) {
+interface ChartCanvasProps {
+  symbol: string;
+  interval: KlineInterval;
+  showSma: boolean;
+  showRsi: boolean;
+  showMacd: boolean;
+}
+
+function ChartCanvas({ symbol, interval, showSma, showRsi, showMacd }: ChartCanvasProps) {
   const [data, setData] = useState<Candle[]>([]);
   const [tick, setTick] = useState<Candle | null>(null);
   const historyRequestRef = useRef<AbortController | null>(null);
+
+  // --- accumulate the closes of finished candles (history seeds the array,
+  // each time a new tick arrives the previous tick has finished) ---
+  const closesRef = useRef<number[]>([]);
+  const timesRef = useRef<number[]>([]);
+  const prevTickRef = useRef<Candle | null>(null);
 
   // REST history load: one request at a time, aborted on unmount/supersede
   const loadHistory = useCallback(() => {
@@ -70,7 +136,7 @@ function ChartCanvas({ symbol, interval }: { symbol: string; interval: KlineInte
     return () => historyRequestRef.current?.abort();
   }, [loadHistory]);
 
-  // RES-3: the socket dropped and came back — candles were missed in between,
+  // RES-3: the socket dropped and came back �?" candles were missed in between,
   // so reload history from REST. TradingCharts applies it with setData(), a
   // full replace that closes the gap before live ticks resume.
   const handleKlineReconnect = useCallback(() => {
@@ -88,5 +154,69 @@ function ChartCanvas({ symbol, interval }: { symbol: string; interval: KlineInte
   // Connect live WebSocket stream
   useKlineStream(symbol, interval, handleKlineUpdate, handleKlineReconnect);
 
-  return <TradingCharts data={data} tick={tick} />;
+  // (re)seed from fetched history: everything but the last candle is finished,
+  // the last one is still forming and gets updated by the live stream
+  useEffect(() => {
+    if (data.length === 0) return;
+    closesRef.current = data.slice(0, -1).map((c) => c.close);
+    timesRef.current = data.slice(0, -1).map((c) => c.time);
+    prevTickRef.current = data[data.length - 1];
+  }, [data]);
+
+  // record a candle only once it has finished — its time must be newer than
+  // everything already recorded; repeated ticks of the same candle only
+  // refresh the forming candle, never append (duplicate times crash setData)
+  useEffect(() => {
+    if (!tick) return;
+    const times = timesRef.current;
+    const prev = prevTickRef.current;
+    if (times.length === 0) {
+      // no history yet — start the series from the live stream
+      times.push(tick.time);
+      closesRef.current.push(tick.close);
+    } else if (prev && tick.time > prev.time) {
+      // the forming candle has closed — record it with its final close
+      if (prev.time > times[times.length - 1]) {
+        times.push(prev.time);
+        closesRef.current.push(prev.close);
+      } else if (prev.time === times[times.length - 1]) {
+        // already recorded from an earlier tick — replace with the final close
+        closesRef.current[closesRef.current.length - 1] = prev.close;
+      }
+    }
+    prevTickRef.current = tick;
+  }, [tick]);
+
+  // compute the indicator series whenever data or tick change
+  const [indicatorState, setIndicatorState] = useState<IndicatorState | null>(null);
+  useEffect(() => {
+    setIndicatorState({
+      times: timesRef.current,
+      sma: sma(closesRef.current, 20),
+      rsi: rsi(closesRef.current, 14),
+      macd: macd(closesRef.current),
+    });
+  }, [data, tick]);
+
+  // the SMA line for the main chart (only when the SMA toggle is on)
+  const smaIndicator = useMemo(() => {
+    if (!showSma || !indicatorState) return undefined;
+    return { values: indicatorState.sma, times: indicatorState.times };
+  }, [showSma, indicatorState]);
+
+  return (
+    <>
+      <TradingCharts data={data} tick={tick} indicators={smaIndicator} />
+      {showRsi && indicatorState && (
+        <IndicatorPane title="RSI (14)" values={indicatorState.rsi} times={indicatorState.times} />
+      )}
+      {showMacd && indicatorState && (
+        <IndicatorPane
+          title="MACD"
+          values={indicatorState.macd.map((p) => (p ? p.macd : null))}
+          times={indicatorState.times}
+        />
+      )}
+    </>
+  );
 }
