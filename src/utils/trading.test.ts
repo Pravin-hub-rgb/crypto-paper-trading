@@ -15,7 +15,7 @@ import {
   winRateFor,
   type TradeFilter,
 } from "./trading";
-import type { Trade, Trader } from "../types/trading";
+import { DEFAULT_SETTINGS, type Trade, type Trader } from "../types/trading";
 
 const trade = (
   id: string,
@@ -225,7 +225,7 @@ describe("buildLeaderboard (TR-16, LB-1/LB-2/LB-5)", () => {
     resetCount: 0,
     joinedAt,
     isDemo: false,
-    settings: { welcomeDismissed: false },
+    settings: { ...DEFAULT_SETTINGS },
     watchlist: [],
   });
 

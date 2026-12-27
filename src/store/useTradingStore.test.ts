@@ -9,7 +9,7 @@ import {
   round2,
   weightedAverageEntry,
 } from "../utils/trading";
-import type { Symbol } from "../types/trading";
+import { DEFAULT_SETTINGS, type Symbol } from "../types/trading";
 
 const STORAGE_KEY = "trading-store";
 
@@ -77,7 +77,7 @@ describe("seeded traders", () => {
     for (const trader of traders) {
       expect(trader.isDemo).toBe(true);
       expect(trader.cash).toBeGreaterThan(0);
-      expect(trader.settings).toEqual({ welcomeDismissed: false });
+      expect(trader.settings).toEqual(DEFAULT_SETTINGS);
     }
 
     // worked-example anchor (doc 02, section 6)
@@ -177,7 +177,7 @@ describe("registerTrader", () => {
         nickname: "NewTrader",
         cash: 10000,
         isDemo: false,
-        settings: { welcomeDismissed: false },
+        settings: { ...DEFAULT_SETTINGS },
       });
       // and starts with no trades of their own
       expect(
@@ -206,6 +206,74 @@ describe("dismissWelcome (EMP-4)", () => {
     getState().dismissWelcome("does-not-exist");
 
     expect(Object.keys(getState().traders)).toHaveLength(25);
+  });
+});
+
+describe("updateSettings (TR-17, SET-1/2/3)", () => {
+  it("patches the chosen fields and leaves the rest alone", () => {
+    getState().dismissWelcome("demo-1");
+    getState().updateSettings("demo-1", { theme: "light", alertSound: false });
+
+    expect(getState().traders["demo-1"].settings).toEqual({
+      welcomeDismissed: true, // untouched by the patch
+      theme: "light",
+      defaultSymbol: "BTCUSDT",
+      alertSound: false,
+    });
+  });
+
+  it("sets the default coin without touching the theme", () => {
+    getState().updateSettings("demo-1", { defaultSymbol: "SOLUSDT" });
+
+    expect(getState().traders["demo-1"].settings.defaultSymbol).toBe(
+      "SOLUSDT",
+    );
+    expect(getState().traders["demo-1"].settings.theme).toBe("dark");
+  });
+
+  it("ignores an unknown trader id", () => {
+    getState().updateSettings("does-not-exist", { theme: "light" });
+
+    expect(Object.keys(getState().traders)).toHaveLength(25);
+  });
+});
+
+describe("changeNickname (TR-17, AUTH-6/SET-4)", () => {
+  it("trims, changes and persists the nickname", () => {
+    const result = getState().changeNickname("demo-1", "  New Name  ");
+
+    expect(result.ok).toBe(true);
+    expect(getState().traders["demo-1"].nickname).toBe("New Name");
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
+    expect(stored.state.traders["demo-1"].nickname).toBe("New Name");
+  });
+
+  it("rejects a nickname another trader owns, case-insensitively", () => {
+    // demo-2 owns "Trader B"
+    const result = getState().changeNickname("demo-1", "trader b");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toBe("Nickname is already taken.");
+    expect(getState().traders["demo-1"].nickname).toBe("Trader A");
+  });
+
+  it("allows keeping your own current nickname (done-when)", () => {
+    const result = getState().changeNickname("demo-1", "Trader A");
+
+    expect(result.ok).toBe(true);
+    expect(getState().traders["demo-1"].nickname).toBe("Trader A");
+  });
+
+  it("rejects an empty or whitespace-only nickname", () => {
+    expect(getState().changeNickname("demo-1", "   ").ok).toBe(false);
+    expect(getState().traders["demo-1"].nickname).toBe("Trader A");
+  });
+
+  it("rejects an unknown trader id", () => {
+    const result = getState().changeNickname("does-not-exist", "Nobody");
+
+    expect(result.ok).toBe(false);
   });
 });
 
@@ -240,7 +308,7 @@ describe("persistence (partialize)", () => {
     useTradingStore.setState((state) => ({ trades: [...state.trades, newTrade] }));
 
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
-    expect(stored.version).toBe(8);
+    expect(stored.version).toBe(9);
     expect(stored.state.trades).toHaveLength(SEED_TRADES.length + 1);
     expect(stored.state.trades).toContainEqual(newTrade);
     // live prices still never written
@@ -248,7 +316,7 @@ describe("persistence (partialize)", () => {
   });
 });
 
-describe("migratePersisted (old persisted data → v8)", () => {
+describe("migratePersisted (old persisted data → v9)", () => {
   it("fills in trades when the old payload only had traders", () => {
     const oldPayload = { traders: SEED_TRADERS };
 
@@ -284,7 +352,7 @@ describe("migratePersisted (old persisted data → v8)", () => {
 
     expect(result.traders["user-1"]).toEqual({
       ...mine,
-      settings: { welcomeDismissed: false },
+      settings: DEFAULT_SETTINGS, // v9: theme/default coin/sound defaults
       watchlist: [],
       resetCount: 0,
     });
@@ -303,6 +371,33 @@ describe("migratePersisted (old persisted data → v8)", () => {
     });
 
     expect(result.traders["demo-1"].settings.welcomeDismissed).toBe(true);
+  });
+
+  it("keeps saved theme, default coin and sound choices through the rehydrate (v9)", () => {
+    const result = migratePersisted({
+      traders: {
+        ...SEED_TRADERS,
+        "demo-1": {
+          ...SEED_TRADERS["demo-1"],
+          // a user who already customized their settings on a v8 payload
+          settings: {
+            welcomeDismissed: true,
+            theme: "light",
+            defaultSymbol: "SOLUSDT",
+            alertSound: false,
+          },
+        },
+      },
+    });
+
+    expect(result.traders["demo-1"].settings).toEqual({
+      welcomeDismissed: true,
+      theme: "light",
+      defaultSymbol: "SOLUSDT",
+      alertSound: false,
+    });
+    // and a seed nobody touched gets the defaults, dark first
+    expect(result.traders["demo-2"].settings).toEqual(DEFAULT_SETTINGS);
   });
 
   it("handles a missing payload (fresh install)", () => {
@@ -466,7 +561,7 @@ describe("buy (TR-8)", () => {
     expect(getState().buy("ETHUSDT", 0.5).ok).toBe(true);
 
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
-    expect(stored.version).toBe(8);
+    expect(stored.version).toBe(9);
     expect(stored.state.trades.at(-1)).toMatchObject({
       traderId: "demo-1",
       symbol: "ETHUSDT",
@@ -634,7 +729,7 @@ describe("sell (TR-9)", () => {
     expect(getState().sell("ETHUSDT", 1).ok).toBe(true);
 
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
-    expect(stored.version).toBe(8);
+    expect(stored.version).toBe(9);
     expect(stored.state.trades.at(-1)).toMatchObject({
       traderId: "demo-1",
       symbol: "ETHUSDT",

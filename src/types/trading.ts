@@ -8,9 +8,29 @@ export type Symbol =
   | "XRPUSDT"
   | "DOGEUSDT";
 
+/** TR-17 (SET-1): dark is the default theme (docs/02-data-model.md). */
+export type Theme = "dark" | "light";
+
 export type TraderSettings = {
   /** EMP-4: the welcome note is dismissed once and never returns */
   welcomeDismissed: boolean;
+  /** TR-17 (SET-1): remembered per trader; applied to `html.dark` */
+  theme: Theme;
+  /** TR-17 (SET-2): coin the dashboard opens on */
+  defaultSymbol: Symbol;
+  /** TR-17 (SET-3): whether an alert firing plays a beep */
+  alertSound: boolean;
+};
+
+/**
+ * TR-17 (SET-1/2/3): what every new account starts with, and the fallback the
+ * v9 migrate fills into payloads written before these fields existed.
+ */
+export const DEFAULT_SETTINGS: TraderSettings = {
+  welcomeDismissed: false,
+  theme: "dark",
+  defaultSymbol: "BTCUSDT",
+  alertSound: true,
 };
 
 export type Trader = {

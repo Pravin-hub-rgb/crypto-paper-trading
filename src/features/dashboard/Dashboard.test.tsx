@@ -6,7 +6,7 @@ import { useTradingStore } from "../../store/useTradingStore";
 import { useToastStore } from "../../store/useToastStore";
 import { SEED_TRADERS } from "../../data/seedTraders";
 import { SEED_TRADES } from "../../data/seedTrades";
-import type { Trade, Trader } from "../../types/trading";
+import { DEFAULT_SETTINGS, type Trade, type Trader } from "../../types/trading";
 
 // vitest runs without globals, so RTL cannot register its own auto-cleanup
 afterEach(() => {
@@ -351,7 +351,7 @@ describe("leaderboard panel (TR-16, LB-1 to LB-5)", () => {
     resetCount: 0,
     joinedAt,
     isDemo: false,
-    settings: { welcomeDismissed: false },
+    settings: { ...DEFAULT_SETTINGS },
     watchlist: [],
   });
 

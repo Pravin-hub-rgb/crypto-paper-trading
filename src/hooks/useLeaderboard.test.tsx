@@ -2,7 +2,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLeaderboard } from "./useLeaderboard";
 import { useTradingStore } from "../store/useTradingStore";
-import type { Trade, Trader } from "../types/trading";
+import { DEFAULT_SETTINGS, type Trade, type Trader } from "../types/trading";
 
 const ann: Trader = {
   id: "ann",
@@ -13,7 +13,7 @@ const ann: Trader = {
   resetCount: 0,
   joinedAt: 1,
   isDemo: false,
-  settings: { welcomeDismissed: false },
+  settings: { ...DEFAULT_SETTINGS },
   watchlist: [],
 };
 

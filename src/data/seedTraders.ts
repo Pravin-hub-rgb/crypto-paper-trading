@@ -1,4 +1,4 @@
-import type { Trader } from '../types/trading'
+import { DEFAULT_SETTINGS, type Trader } from '../types/trading'
 import { SEED_CASH } from './seedTrades'
 
 const NICKNAMES = [
@@ -43,7 +43,7 @@ const seedList: Trader[] = NICKNAMES.map((nickname, index) => {
     cash: SEED_CASH[`demo-${index + 1}`] ?? 10000,
     resetCount: 0,
     isDemo: true,
-    settings: { welcomeDismissed: false },
+    settings: { ...DEFAULT_SETTINGS },
     watchlist: []
   }
 })

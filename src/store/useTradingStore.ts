@@ -1,5 +1,14 @@
 import { create } from "zustand";
-import type { Alert, AlertDirection, Side, Symbol, Trade, Trader } from "../types/trading";
+import type {
+  Alert,
+  AlertDirection,
+  Side,
+  Symbol,
+  Trade,
+  Trader,
+  TraderSettings,
+} from "../types/trading";
+import { DEFAULT_SETTINGS } from "../types/trading";
 import { SEED_TRADERS } from "../data/seedTraders";
 import { persist } from "zustand/middleware";
 import { SEED_TRADES } from "../data/seedTrades";
@@ -24,6 +33,7 @@ type RegisterResult =
 type BuyResult = { ok: true; trade: Trade } | { ok: false; error: string };
 type SellResult = { ok: true; trade: Trade } | { ok: false; error: string };
 type AddAlertResult = { ok: true; alert: Alert } | { ok: false; error: string };
+type NicknameResult = { ok: true } | { ok: false; error: string };
 
 /** TRADE-4: quantity rules shared by buy and sell — returns an error or null. */
 function quantityError(quantity: number): string | null {
@@ -50,6 +60,8 @@ type PersistedState = {
  * - user-created traders → untouched, they have no trades
  * - every trader    → gains `settings` (v5), keeping any flag already set
  * - every trader    → gains `resetCount` (v8), old payloads start at 0
+ * - every trader    → gains `theme`, `defaultSymbol`, `alertSound` (v9),
+ *                     old payloads get the defaults, saved choices kept
  *
  * Seed trades are regenerated whenever the seed data changes (that is why the
  * persist version gets bumped with it). Seeds have ids `t-1…t-N`; any trade with
@@ -69,6 +81,14 @@ export function migratePersisted(persisted: unknown): PersistedState {
       .map(([id]) => id),
   );
 
+  // TR-17 (v9): same trap for theme/default coin/sound — a user who switched
+  // to light mode must still be in light mode after the rehydration
+  const previousSettings = new Map(
+    Object.entries(old.traders ?? {})
+      .filter(([, trader]) => trader.settings)
+      .map(([id, trader]) => [id, trader.settings]),
+  );
+
   // same trap for watchlists (TR-13): the seed spread below would reset a
   // user's saved coins to the seed's default — keep them for the re-apply
   const previousWatchlists = new Map(
@@ -84,7 +104,11 @@ export function migratePersisted(persisted: unknown): PersistedState {
   for (const [id, trader] of Object.entries(traders)) {
     traders[id] = {
       ...trader,
-      settings: { welcomeDismissed: previouslyDismissed.has(id) },
+      settings: {
+        ...DEFAULT_SETTINGS,
+        ...previousSettings.get(id),
+        welcomeDismissed: previouslyDismissed.has(id),
+      },
       // old data has no watchlist at all → give it an empty one
       watchlist: previousWatchlists.get(id) ?? trader.watchlist ?? [],
       // v8: payloads written before TR-16 have no resetCount → start at 0
@@ -132,6 +156,10 @@ type TradingState = {
   }) => RegisterResult;
   /** EMP-4: hides the welcome note for good (persisted with the trader). */
   dismissWelcome: (traderId: string) => void;
+  /** TR-17 (SET-1/2/3): every settings write except the nickname. */
+  updateSettings: (traderId: string, patch: Partial<TraderSettings>) => void;
+  /** TR-17 (AUTH-6/SET-4): change nickname — unique, username stays fixed. */
+  changeNickname: (traderId: string, nickname: string) => NicknameResult;
   /**
    * TRADE-1/4/7/9 — the gatekeeper: validates the order again and executes a
    * market buy at the latest live price, fee included in the cash deduction.
@@ -192,7 +220,7 @@ export const useTradingStore = create<TradingState>()(
             resetCount: 0,
             joinedAt: Date.now(),
             isDemo: false,
-            settings: { welcomeDismissed: false },
+            settings: { ...DEFAULT_SETTINGS },
             watchlist: [],
           };
           return { traders: { ...state.traders, [id]: newTrader } };
@@ -235,7 +263,7 @@ export const useTradingStore = create<TradingState>()(
           resetCount: 0,
           joinedAt: Date.now(),
           isDemo: false,
-          settings: { welcomeDismissed: false },
+          settings: { ...DEFAULT_SETTINGS },
           watchlist: [],
         };
         set((state) => ({
@@ -255,6 +283,37 @@ export const useTradingStore = create<TradingState>()(
             },
           },
         }));
+      },
+      updateSettings: (traderId, patch) => {
+        const trader = get().traders[traderId];
+        if (!trader) return;
+        set((state) => ({
+          traders: {
+            ...state.traders,
+            [traderId]: {
+              ...trader,
+              settings: { ...trader.settings, ...patch },
+            },
+          },
+        }));
+      },
+      changeNickname: (traderId, nickname) => {
+        const trader = get().traders[traderId];
+        if (!trader) return { ok: false, error: "Account not found." };
+        const trimmed = nickname.trim();
+        if (!trimmed) return { ok: false, error: "Nickname cannot be empty." };
+        // AUTH-6: unique among nicknames — but your own is obviously allowed
+        const taken = get().selectTraderByNickname(trimmed);
+        if (taken && taken.id !== traderId) {
+          return { ok: false, error: "Nickname is already taken." };
+        }
+        set((state) => ({
+          traders: {
+            ...state.traders,
+            [traderId]: { ...trader, nickname: trimmed },
+          },
+        }));
+        return { ok: true };
       },
       buy: (symbol, quantity) => {
         // who is buying? read the auth store inside the action (both stores
@@ -483,7 +542,7 @@ export const useTradingStore = create<TradingState>()(
         trades: state.trades,
         alerts: state.alerts,
       }),
-      version: 8,
+      version: 9,
       migrate: (persisted) => migratePersisted(persisted),
     },
   ),
