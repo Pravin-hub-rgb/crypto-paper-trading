@@ -4,6 +4,7 @@ import { useAuthStore } from "../../store/useAuthStore";
 import { useTradingStore } from "../../store/useTradingStore";
 import { TradePanel } from "./TradePanel";
 import Watchlist from "./Watchlist";
+import Alerts from "./Alerts";
 
 export default function Dashboard() {
   const activeTraderId = useAuthStore((state) => state.activeTraderId);
@@ -26,6 +27,7 @@ export default function Dashboard() {
         <div className="md:col-span-1 border border-black/15 rounded-l p-2 dark:border-white/15">
           <TradePanel />
           <Watchlist />
+          <Alerts />
         </div>
       </div>
     </main>

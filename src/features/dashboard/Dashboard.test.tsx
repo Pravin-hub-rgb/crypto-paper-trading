@@ -16,6 +16,7 @@ beforeEach(() => {
   useTradingStore.setState({
     traders: { ...SEED_TRADERS },
     trades: SEED_TRADES,
+    alerts: [],
     prices: {},
     selectedSymbol: "BTCUSDT",
     tradeSide: "BUY",
@@ -263,5 +264,73 @@ describe("watchlist panel (TR-13, WATCH-1/WATCH-2)", () => {
 
     fireEvent.click(screen.getByText("ETH").closest("button")!);
     expect(useTradingStore.getState().selectedSymbol).toBe("ETHUSDT");
+  });
+});
+
+describe("alerts panel (TR-15, EMP-3)", () => {
+  const createAlert = (target: string) => {
+    fireEvent.click(screen.getByRole("button", { name: "+ Add alert" }));
+    fireEvent.change(screen.getByLabelText(/Target price/i), {
+      target: { value: target },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create alert" }));
+  };
+
+  it("shows EMP-3 and opens the form from its New alert button", () => {
+    render(<Dashboard />);
+
+    expect(screen.getByText("No price alerts yet.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "New alert" }));
+
+    // the form is open, the empty state is gone
+    expect(screen.getByLabelText(/Target price/i)).toBeTruthy();
+    expect(screen.queryByText("No price alerts yet.")).toBeNull();
+  });
+
+  it("creates an alert through the form and lists it", () => {
+    render(<Dashboard />);
+    createAlert("70000");
+
+    expect(useTradingStore.getState().alerts).toMatchObject([
+      {
+        traderId: "demo-1",
+        symbol: "BTCUSDT",
+        target: 70000,
+        direction: "ABOVE",
+      },
+    ]);
+    expect(screen.getByLabelText(/Pause BTC above 70,000/i)).toBeTruthy();
+    // form closed and cleared
+    expect(screen.queryByLabelText(/Target price/i)).toBeNull();
+  });
+
+  it("rejects a non-positive target inline without touching the store", () => {
+    render(<Dashboard />);
+    createAlert("-5");
+
+    expect(screen.getByText("Target must be a positive price.")).toBeTruthy();
+    expect(useTradingStore.getState().alerts).toEqual([]);
+  });
+
+  it("pauses and resumes an alert from its row", () => {
+    render(<Dashboard />);
+    createAlert("70000");
+
+    fireEvent.click(screen.getByRole("button", { name: /Pause BTC above/i }));
+    expect(useTradingStore.getState().alerts[0].enabled).toBe(false);
+    expect(screen.getByRole("button", { name: /Resume BTC above/i })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Resume BTC above/i }));
+    expect(useTradingStore.getState().alerts[0].enabled).toBe(true);
+  });
+
+  it("deletes an alert and falls back to EMP-3", () => {
+    render(<Dashboard />);
+    createAlert("70000");
+
+    fireEvent.click(screen.getByRole("button", { name: /Delete BTC above/i }));
+
+    expect(useTradingStore.getState().alerts).toEqual([]);
+    expect(screen.getByText("No price alerts yet.")).toBeTruthy();
   });
 });
