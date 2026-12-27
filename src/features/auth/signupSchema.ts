@@ -7,13 +7,22 @@ import z from "zod";
  * stored/displayed exactly as typed — the case-insensitive uniqueness
  * comparison happens in the store.
  */
+const NICKNAME_PATTERN = /^[A-Za-z0-9_]+$/;
+
+/** Signup rules (SRS AUTH-1) — reused by TR-19 (NFR-4) so the store and
+ * the form never disagree about what a nickname may be. */
+export const isValidNickname = (nickname: string) =>
+  NICKNAME_PATTERN.test(nickname) &&
+  nickname.length >= 3 &&
+  nickname.length <= 16;
+
 export const signupSchema = z.object({
   nickname: z
     .string()
     .min(3, "Nickname must be at least 3 characters")
     .max(16, "Nickname must be at most 16 characters")
     .regex(
-      /^[A-Za-z0-9_]+$/,
+      NICKNAME_PATTERN,
       "Nickname can only use letters, numbers and underscore",
     ),
   username: z

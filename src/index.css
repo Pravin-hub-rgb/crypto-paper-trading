@@ -25,3 +25,16 @@ html.dark {
   --color-text: #E6EAF2;
   --color-border: #263049;
 }
+
+/* TR-19 (NFR-3): respect the OS reduced-motion preference — no pulsing,
+   flashing or slow transitions, present or future. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
