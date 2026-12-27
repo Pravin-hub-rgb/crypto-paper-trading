@@ -49,7 +49,7 @@ export default function TradingCharts({ data = [], tick = null, indicators }: Tr
         horzLines: { color: border },
       },
       width: container.clientWidth || 600,
-      height: 300,
+      height: container.clientHeight || 300,
     });
 
     chartRef.current = chart;
@@ -65,7 +65,12 @@ export default function TradingCharts({ data = [], tick = null, indicators }: Tr
     // CHART-4: the chart follows its container (jsdom has no ResizeObserver)
     const observer =
       typeof ResizeObserver !== "undefined"
-        ? new ResizeObserver(() => chart.applyOptions({ width: container.clientWidth || 600 }))
+        ? new ResizeObserver(() => {
+            chart.applyOptions({
+              width: container.clientWidth || 600,
+              height: container.clientHeight || 300,
+            });
+          })
         : null;
     observer?.observe(container);
 
@@ -148,5 +153,5 @@ export default function TradingCharts({ data = [], tick = null, indicators }: Tr
     series.setData(points as never[]);
   }, [indicators]);
 
-  return <div ref={chartContainerRef}></div>;
+  return <div ref={chartContainerRef} className="flex-1"></div>;
 }

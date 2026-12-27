@@ -38,3 +38,8 @@ html.dark {
     scroll-behavior: auto !important;
   }
 }
+
+/* Whole project: every enabled button shows the pointer cursor. */
+button:not(:disabled) {
+  cursor: pointer;
+}

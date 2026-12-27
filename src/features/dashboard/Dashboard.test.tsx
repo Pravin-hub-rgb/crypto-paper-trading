@@ -40,6 +40,10 @@ const typeQuantity = (value: string) =>
 const confirmButton = () =>
   screen.getByRole("button", { name: /confirm (buy|sell)/i }) as HTMLButtonElement;
 
+// the side column is tabbed now: switch to a panel before testing it
+const openSideTab = (label: string) =>
+  fireEvent.click(screen.getByRole("button", { name: label }));
+
 describe("trade panel (TR-8)", () => {
   it("keeps Confirm disabled until the selected coin's price has loaded", () => {
     render(<Dashboard />);
@@ -230,12 +234,14 @@ describe("feed guard UI (TR-11, TRADE-8)", () => {
 describe("watchlist panel (TR-13, WATCH-1/WATCH-2)", () => {
   it("shows a friendly message while nothing is watched", () => {
     render(<Dashboard />);
+    openSideTab("Watchlist");
 
     expect(screen.getByText("No coins watched yet — use + Add.")).toBeTruthy();
   });
 
   it("adds a coin via + Add, hides it from the menu afterwards and removes it via its [x]", () => {
     render(<Dashboard />);
+    openSideTab("Watchlist");
 
     // open the add menu and pick Ethereum
     fireEvent.click(screen.getByRole("button", { name: "+ Add" }));
@@ -262,6 +268,7 @@ describe("watchlist panel (TR-13, WATCH-1/WATCH-2)", () => {
       },
     });
     render(<Dashboard />);
+    openSideTab("Watchlist");
 
     fireEvent.click(screen.getByText("ETH").closest("button")!);
     expect(useTradingStore.getState().selectedSymbol).toBe("ETHUSDT");
@@ -279,6 +286,7 @@ describe("alerts panel (TR-15, EMP-3)", () => {
 
   it("shows EMP-3 and opens the form from its New alert button", () => {
     render(<Dashboard />);
+    openSideTab("Alerts");
 
     expect(screen.getByText("No price alerts yet.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "New alert" }));
@@ -290,6 +298,7 @@ describe("alerts panel (TR-15, EMP-3)", () => {
 
   it("creates an alert through the form and lists it", () => {
     render(<Dashboard />);
+    openSideTab("Alerts");
     createAlert("70000");
 
     expect(useTradingStore.getState().alerts).toMatchObject([
@@ -307,6 +316,7 @@ describe("alerts panel (TR-15, EMP-3)", () => {
 
   it("rejects a non-positive target inline without touching the store", () => {
     render(<Dashboard />);
+    openSideTab("Alerts");
     createAlert("-5");
 
     expect(screen.getByText("Target must be a positive price.")).toBeTruthy();
@@ -315,6 +325,7 @@ describe("alerts panel (TR-15, EMP-3)", () => {
 
   it("pauses and resumes an alert from its row", () => {
     render(<Dashboard />);
+    openSideTab("Alerts");
     createAlert("70000");
 
     fireEvent.click(screen.getByRole("button", { name: /Pause BTC above/i }));
@@ -327,6 +338,7 @@ describe("alerts panel (TR-15, EMP-3)", () => {
 
   it("deletes an alert and falls back to EMP-3", () => {
     render(<Dashboard />);
+    openSideTab("Alerts");
     createAlert("70000");
 
     fireEvent.click(screen.getByRole("button", { name: /Delete BTC above/i }));
@@ -486,5 +498,42 @@ describe("leaderboard panel (TR-16, LB-1 to LB-5)", () => {
     expect(board().getByText("—")).toBeTruthy();
     expect(board().getByText("+5.00%")).toBeTruthy();
     expect(board().queryByText("100.0%")).toBeNull();
+  });
+});
+
+describe("side panel tabs (dashboard layout)", () => {
+  it("defaults to the Trade tab, so the watchlist and alerts are not rendered", () => {
+    render(<Dashboard />);
+
+    // Trade tab: the coin menu of the trade form is there, the watchlist
+    // empty state and the alerts empty state are not
+    expect(screen.getByRole("button", { name: "BTCUSDT" })).toBeTruthy();
+    expect(
+      screen.queryByText("No coins watched yet — use + Add."),
+    ).toBeNull();
+    expect(screen.queryByText("No price alerts yet.")).toBeNull();
+  });
+
+  it("switching to the Watchlist tab shows only the watchlist", () => {
+    render(<Dashboard />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Watchlist" }));
+
+    expect(screen.getByText("No coins watched yet — use + Add.")).toBeTruthy();
+    // the trade tab's coin menu is gone
+    expect(
+      screen.queryByRole("button", { name: "BTCUSDT" }),
+    ).toBeNull();
+  });
+
+  it("switching to the Alerts tab shows only the alerts", () => {
+    render(<Dashboard />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Alerts" }));
+
+    expect(screen.getByText("No price alerts yet.")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "BTCUSDT" }),
+    ).toBeNull();
   });
 });

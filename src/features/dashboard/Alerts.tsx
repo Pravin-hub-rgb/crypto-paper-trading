@@ -181,7 +181,7 @@ function AlertRow({
         type="button"
         aria-label={`${alert.enabled ? "Pause" : "Resume"} ${label}`}
         onClick={onToggle}
-        className="rounded border border-black/15 px-1.5 py-0.5 text-xs dark:border-white/15"
+        className="rounded border border-black/15 px-1.5 py-0.5 text-xs hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/10"
       >
         {alert.enabled ? "Pause" : "Resume"}
       </button>

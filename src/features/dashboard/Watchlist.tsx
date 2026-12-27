@@ -122,8 +122,8 @@ function WatchRow({
         type="button"
         onClick={onSelect}
         title={staleTitle}
-        className={`flex flex-1 items-center gap-2 rounded px-1 py-1 text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 ${
-          selected ? "bg-black/5 dark:bg-white/10" : "hover:bg-black/5 dark:hover:bg-white/10"
+        className={`flex flex-1 items-center gap-2 rounded px-1 py-1 text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 hover:bg-black/5 dark:hover:bg-white/10 ${
+          selected ? "bg-black/5 dark:bg-white/10" : ""
         }`}
       >
         <span className="font-medium">{name}</span>

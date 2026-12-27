@@ -42,7 +42,7 @@ export default function ChartPanel({ symbol = "BTCUSDT" }: ChartPanelProps) {
   });
 
   return (
-    <div className="flex flex-col border border-white/10 rounded-lg bg-black/40 p-4">
+    <div className="flex flex-col flex-1 border border-white/10 rounded-lg bg-black/40 p-4">
       <div className="flex items-center justify-between mb-4">
         <span className="text-sm font-semibold text-gray-300">{symbol}</span>
         <div className="flex gap-1 bg-white/5 p-1 rounded-md">

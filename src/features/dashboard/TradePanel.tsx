@@ -161,7 +161,7 @@ export function TradePanel() {
           <button
             key={c.name}
             type="button"
-            className={`${selectedSymbol === c.symbol ? "bg-blue-600 text-white" : "bg-black/5 dark:bg-white/10"}`}
+            className={`${selectedSymbol === c.symbol ? "bg-blue-600 text-white" : "hover:bg-black/5 dark:hover:bg-white/10"}`}
             onClick={() => handleSelectCoin(c.symbol)}
           >
             {c.symbol}
