@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useTradingStore } from "../../store/useTradingStore";
 import { COINS } from "../../constants/coins";
+import ConfirmDialog from "../../components/ConfirmDialog";
 import type { Symbol, Theme } from "../../types/trading";
 
 const card =
@@ -29,9 +30,13 @@ export default function Settings() {
   );
   const updateSettings = useTradingStore((state) => state.updateSettings);
   const changeNickname = useTradingStore((state) => state.changeNickname);
+  const resetAccount = useTradingStore((state) => state.resetAccount);
+  const clearAllData = useTradingStore((state) => state.clearAllData);
 
   const [nickname, setNickname] = useState(trader?.nickname ?? "");
   const [nickStatus, setNickStatus] = useState<NickStatus | null>(null);
+  // TR-18: which confirmation is open — both danger actions go through one dialog
+  const [confirming, setConfirming] = useState<"reset" | "clear" | null>(null);
 
   if (!trader || !activeTraderId) return null; // logged out: nothing to show
 
@@ -157,6 +162,80 @@ export default function Settings() {
           Save nickname
         </button>
       </section>
+
+      {/* TR-18 (SET-5/SET-6): destructive, so both go through ConfirmDialog */}
+      <section
+        aria-label="Danger zone"
+        className={`${card} ring-1 ring-red-500/30`}
+      >
+        <h2 className="font-semibold">Danger zone</h2>
+
+        <div className="mt-3 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-medium">Reset account</p>
+            <p className="text-xs opacity-60">
+              Back to $10,000, trades and positions cleared, reset count +1.
+              Alerts and settings stay.
+            </p>
+            {trader.isDemo && (
+              <p className="mt-0.5 text-xs opacity-60">
+                Demo accounts can&apos;t be reset — their data is re-seeded on
+                reload.
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={trader.isDemo}
+            onClick={() => setConfirming("reset")}
+            className="shrink-0 rounded-lg border border-red-500/50 px-4 py-2 text-sm font-medium text-red-600 transition hover:bg-red-500/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500 disabled:cursor-not-allowed disabled:opacity-40 dark:text-red-400"
+          >
+            Reset account
+          </button>
+        </div>
+
+        <div className="mt-4 flex items-center justify-between gap-3 border-t border-black/10 pt-3 dark:border-white/10">
+          <div>
+            <p className="text-sm font-medium">Clear all data</p>
+            <p className="text-xs opacity-60">
+              Wipes everything this app stored in this browser and logs you
+              out. Demo data returns on the next load.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setConfirming("clear")}
+            className="shrink-0 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-red-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500"
+          >
+            Clear all data
+          </button>
+        </div>
+      </section>
+
+      {confirming === "reset" && (
+        <ConfirmDialog
+          title="Reset your account?"
+          message="Your cash goes back to $10,000, all trades and positions are cleared, and your reset count goes up by one. Alerts and settings stay."
+          confirmLabel="Reset account"
+          onConfirm={() => {
+            resetAccount(activeTraderId);
+            setConfirming(null);
+          }}
+          onCancel={() => setConfirming(null)}
+        />
+      )}
+      {confirming === "clear" && (
+        <ConfirmDialog
+          title="Clear all data?"
+          message="Everything this app stored in this browser is wiped and you are logged out."
+          confirmLabel="Clear all data"
+          onConfirm={() => {
+            clearAllData();
+            setConfirming(null);
+          }}
+          onCancel={() => setConfirming(null)}
+        />
+      )}
     </div>
   );
 }

@@ -1,14 +1,20 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import Settings from "./Settings";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useTradingStore } from "../../store/useTradingStore";
 import { SEED_TRADERS } from "../../data/seedTraders";
+import { SEED_TRADES } from "../../data/seedTrades";
+import { DEFAULT_SETTINGS } from "../../types/trading";
+import { AUTH_STORAGE_KEY, TRADING_STORAGE_KEY } from "../../constants/storage";
 
 beforeEach(() => {
   document.documentElement.className = "";
+  localStorage.removeItem(TRADING_STORAGE_KEY);
+  localStorage.removeItem(AUTH_STORAGE_KEY);
   useTradingStore.setState({
     traders: SEED_TRADERS,
+    trades: SEED_TRADES,
     selectedSymbol: "BTCUSDT",
   });
   useAuthStore.setState({ activeTraderId: "demo-1" });
@@ -88,9 +94,9 @@ describe("Settings screen (TR-17, SET-1 to SET-4)", () => {
   it("rejects a nickname another trader owns (AUTH-6)", () => {
     render(<Settings />);
 
-    // demo-2 owns "Trader B" — case-insensitive per the store
+    // demo-4 owns "CryptoRaj" — case-insensitive per the store
     fireEvent.change(screen.getByLabelText("Nickname"), {
-      target: { value: "trader b" },
+      target: { value: "cryptoraj" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save nickname" }));
 
@@ -126,5 +132,139 @@ describe("Settings screen (TR-17, SET-1 to SET-4)", () => {
     // demo-1's username renders as text only — there is no username input
     expect(screen.getByText("trader_a")).toBeTruthy();
     expect(screen.queryByLabelText("Username")).toBeNull();
+  });
+});
+
+/** A resettable user account (demo accounts are guarded out of resets). */
+const seedUser = () => {
+  useTradingStore.setState({
+    traders: {
+      ...SEED_TRADERS,
+      "user-1": {
+        id: "user-1",
+        username: "me",
+        password: "pw",
+        nickname: "Me",
+        cash: 7500,
+        resetCount: 0,
+        joinedAt: 1,
+        isDemo: false,
+        settings: { ...DEFAULT_SETTINGS },
+        watchlist: [],
+      },
+    },
+    trades: [
+      ...SEED_TRADES,
+      {
+        id: "u1",
+        traderId: "user-1",
+        symbol: "ETHUSDT",
+        side: "BUY",
+        quantity: 1,
+        price: 3000,
+        fee: 3,
+        timestamp: "2026-12-01T00:00:00Z",
+        realizedPnL: null,
+      },
+    ],
+  });
+  useAuthStore.setState({ activeTraderId: "user-1" });
+};
+
+const userTrades = () =>
+  useTradingStore.getState().trades.filter((t) => t.traderId === "user-1");
+
+describe("danger zone (TR-18, SET-5/SET-6)", () => {
+  it("resets the account only after confirming (SET-5)", () => {
+    seedUser();
+    render(<Settings />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset account" }));
+
+    // the dialog is up — and nothing has happened yet
+    const dialog = screen.getByRole("alertdialog", {
+      name: "Reset your account?",
+    });
+    expect(useTradingStore.getState().traders["user-1"].cash).toBe(7500);
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Reset account" }),
+    );
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    const me = useTradingStore.getState().traders["user-1"];
+    expect(me.cash).toBe(10000);
+    expect(me.resetCount).toBe(1);
+    expect(userTrades()).toEqual([]);
+    expect(SEED_TRADES.length).toBeGreaterThan(0); // other traders keep theirs
+    expect(
+      useTradingStore.getState().trades.filter((t) => t.traderId === "demo-1"),
+    ).toHaveLength(
+      SEED_TRADES.filter((t) => t.traderId === "demo-1").length,
+    );
+  });
+
+  it("changes nothing when the reset is cancelled", () => {
+    seedUser();
+    render(<Settings />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(useTradingStore.getState().traders["user-1"].cash).toBe(7500);
+    expect(useTradingStore.getState().traders["user-1"].resetCount).toBe(0);
+    expect(userTrades()).toHaveLength(1);
+  });
+
+  it("wipes storage and logs out only after confirming (SET-6)", () => {
+    localStorage.setItem(TRADING_STORAGE_KEY, '{"state":{}}');
+    localStorage.setItem(AUTH_STORAGE_KEY, '{"state":{}}');
+    render(<Settings />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear all data" }));
+
+    expect(
+      screen.getByRole("alertdialog", { name: "Clear all data?" }),
+    ).toBeTruthy();
+    // still intact while the dialog waits
+    expect(localStorage.getItem(TRADING_STORAGE_KEY)).not.toBeNull();
+    expect(useAuthStore.getState().activeTraderId).toBe("demo-1");
+
+    fireEvent.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Clear all data",
+      }),
+    );
+
+    expect(localStorage.getItem(TRADING_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+    expect(useAuthStore.getState().activeTraderId).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("keeps everything when the clear is cancelled with Escape", () => {
+    localStorage.setItem(TRADING_STORAGE_KEY, '{"state":{}}');
+    render(<Settings />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear all data" }));
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(localStorage.getItem(TRADING_STORAGE_KEY)).not.toBeNull();
+    expect(useAuthStore.getState().activeTraderId).toBe("demo-1");
+  });
+
+  it("disables the reset button for demo accounts", () => {
+    render(<Settings />); // beforeEach: demo-1 is active
+
+    const reset = screen.getByRole("button", {
+      name: "Reset account",
+    }) as HTMLButtonElement;
+    expect(reset.disabled).toBe(true);
+    expect(
+      (screen.getByRole("button", { name: "Clear all data" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false); // clearing works for everyone
   });
 });
