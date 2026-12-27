@@ -5,6 +5,7 @@ import { useTradingStore } from "../../store/useTradingStore";
 import { TradePanel } from "./TradePanel";
 import Watchlist from "./Watchlist";
 import Alerts from "./Alerts";
+import Leaderboard from "./Leaderboard";
 
 export default function Dashboard() {
   const activeTraderId = useAuthStore((state) => state.activeTraderId);
@@ -30,6 +31,8 @@ export default function Dashboard() {
           <Alerts />
         </div>
       </div>
+      {/* full-width below the grid — five columns need the room (A8) */}
+      <Leaderboard />
     </main>
   );
 }

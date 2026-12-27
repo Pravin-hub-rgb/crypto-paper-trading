@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import Dashboard from "./Dashboard";
 import { useAuthStore } from "../../store/useAuthStore";
@@ -6,6 +6,7 @@ import { useTradingStore } from "../../store/useTradingStore";
 import { useToastStore } from "../../store/useToastStore";
 import { SEED_TRADERS } from "../../data/seedTraders";
 import { SEED_TRADES } from "../../data/seedTrades";
+import type { Trade, Trader } from "../../types/trading";
 
 // vitest runs without globals, so RTL cannot register its own auto-cleanup
 afterEach(() => {
@@ -332,5 +333,158 @@ describe("alerts panel (TR-15, EMP-3)", () => {
 
     expect(useTradingStore.getState().alerts).toEqual([]);
     expect(screen.getByText("No price alerts yet.")).toBeTruthy();
+  });
+});
+
+describe("leaderboard panel (TR-16, LB-1 to LB-5)", () => {
+  const makeTrader = (
+    id: string,
+    nickname: string,
+    cash: number,
+    joinedAt: number,
+  ): Trader => ({
+    id,
+    username: `${id}_secret`, // LB-5: must never reach the screen
+    password: "pw",
+    nickname,
+    cash,
+    resetCount: 0,
+    joinedAt,
+    isDemo: false,
+    settings: { welcomeDismissed: false },
+    watchlist: [],
+  });
+
+  // a SELL-only history leaves no open position, so equity === cash
+  const makeSell = (id: string): Trade => ({
+    id: `s-${id}`,
+    traderId: id,
+    symbol: "ETHUSDT",
+    side: "SELL",
+    quantity: 1,
+    price: 100,
+    fee: 0.1,
+    timestamp: "2026-12-25T00:00:00Z",
+    realizedPnL: 1,
+  });
+
+  const makeBuy = (id: string): Trade => ({
+    ...makeSell(id),
+    id: `b-${id}`,
+    side: "BUY",
+    realizedPnL: null,
+  });
+
+  const board = () => within(screen.getByLabelText("Leaderboard"));
+
+  it("shows the top 10 with all five columns and counts every trader (LB-1/LB-2)", () => {
+    // 10 extra ranked traders, richer than any seed → they own the whole top 10
+    const extras: Record<string, Trader> = {};
+    const extraTrades: Trade[] = [];
+    for (let i = 0; i < 10; i++) {
+      const id = `rich-${i}`;
+      extras[id] = makeTrader(id, `Rich ${i}`, 100000 - i * 100, i + 1);
+      extraTrades.push(makeSell(id));
+    }
+    useTradingStore.setState({
+      traders: { ...SEED_TRADERS, ...extras },
+      trades: [...SEED_TRADES, ...extraTrades],
+    });
+
+    render(<Dashboard />);
+
+    for (const name of ["Rank", "Nickname", "Return", "Win rate", "Resets"]) {
+      expect(screen.getByRole("columnheader", { name })).toBeTruthy();
+    }
+
+    // 25 seeds + 10 extras — the counter includes the unranked (LB-2)
+    expect(screen.getByText("35 traders joined")).toBeTruthy();
+
+    // only ten rows render — the 7 ranked seeds are all pushed off the board
+    const bodyRows = board().getAllByRole("row").slice(1); // drop the header
+    expect(bodyRows).toHaveLength(10);
+    expect(within(bodyRows[0]).getByText("Rich 0")).toBeTruthy();
+    expect(within(bodyRows[0]).getByText("1")).toBeTruthy();
+    expect(within(bodyRows[9]).getByText("Rich 9")).toBeTruthy();
+    expect(within(bodyRows[9]).getByText("10")).toBeTruthy();
+  });
+
+  it("shows your own rank line even outside the top 10 (LB-3)", () => {
+    // 11 traders all richer than "me" → my rank is 12th, off the board
+    const traders: Record<string, Trader> = {};
+    const trades: Trade[] = [];
+    for (let i = 0; i < 11; i++) {
+      const id = `other-${i}`;
+      traders[id] = makeTrader(id, `Other ${i}`, 10100 + i * 100, i + 1);
+      trades.push(makeSell(id));
+    }
+    traders["me"] = makeTrader("me", "Me", 10000, 99);
+    trades.push(makeSell("me"));
+    useTradingStore.setState({ traders, trades });
+    useAuthStore.setState({ activeTraderId: "me" });
+
+    render(<Dashboard />);
+
+    // 0% return, rank 12 of 12 — no row on the board, but the line says it
+    expect(screen.getByText("Your rank: #12 · Me · +0.00%")).toBeTruthy();
+    expect(board().queryByText("Me")).toBeNull();
+  });
+
+  it("shows the rank line as well when you land inside the top 10", () => {
+    useTradingStore.setState({
+      traders: {
+        best: makeTrader("best", "Best", 11000, 1),
+        me: makeTrader("me", "Me", 10500, 2),
+        worst: makeTrader("worst", "Worst", 9500, 3),
+      },
+      trades: [makeSell("best"), makeSell("me"), makeSell("worst")],
+    });
+    useAuthStore.setState({ activeTraderId: "me" });
+
+    render(<Dashboard />);
+
+    expect(screen.getByText("Your rank: #2 · Me · +5.00%")).toBeTruthy();
+    expect(board().getByText("Me")).toBeTruthy(); // and the row itself
+  });
+
+  it("tells a fresh account to make its first trade (LB-4)", () => {
+    useTradingStore.setState({
+      traders: {
+        alice: makeTrader("alice", "Alice", 10500, 1),
+        fresh: makeTrader("fresh", "Fresh", 10000, 2), // no trades yet
+      },
+      trades: [makeSell("alice")],
+    });
+    useAuthStore.setState({ activeTraderId: "fresh" });
+
+    render(<Dashboard />);
+
+    expect(
+      screen.getByText("Make your first trade to get ranked"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Your rank:/)).toBeNull();
+  });
+
+  it("never shows a username anywhere on the board (LB-5)", () => {
+    render(<Dashboard />); // seed data: demo-1's username is "trader_a"
+
+    for (const trader of Object.values(SEED_TRADERS)) {
+      expect(screen.queryByText(trader.username)).toBeNull();
+    }
+    expect(screen.getByText("Trader A")).toBeTruthy(); // the nickname does show
+  });
+
+  it("shows a dash for the win rate of a trader with no sells", () => {
+    useTradingStore.setState({
+      traders: { hodler: makeTrader("hodler", "Hodler", 10500, 1) },
+      trades: [makeBuy("hodler")], // buys only → nothing realized yet
+    });
+    useAuthStore.setState({ activeTraderId: "hodler" });
+
+    render(<Dashboard />);
+
+    expect(board().getByText("—")).toBeTruthy();
+    expect(board().getByText("+5.00%")).toBeTruthy();
+    expect(board().queryByText("100.0%")).toBeNull();
   });
 });
