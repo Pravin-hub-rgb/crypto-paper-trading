@@ -6,6 +6,7 @@ import { useAuthStore } from "../../store/useAuthStore";
 import { useState } from "react";
 import { useNavigate, Navigate } from "react-router";
 import { AuthTabs } from "./AuthTabs";
+import { usePageTitle } from "../../hooks/usePageTitle";
 
 const formSchema = z.object({
   username: z.string().min(1, "Username is required"),
@@ -26,6 +27,7 @@ const DEMO_TRADERS = [
 ];
 
 export default function Login() {
+  usePageTitle("Login");
   const navigate = useNavigate();
   const [loginError, setLoginError] = useState("");
   const {

@@ -1,6 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { useNavigate } from "react-router";
+import { usePageTitle } from "../../hooks/usePageTitle";
 import { useTradingStore } from "../../store/useTradingStore";
 import { useAuthStore } from "../../store/useAuthStore";
 import { AuthTabs } from "./AuthTabs";
@@ -13,6 +14,7 @@ const labelClass = "block text-sm font-medium";
 const errorClass = "mt-1 text-sm text-red-600 dark:text-red-400";
 
 export default function Signup() {
+  usePageTitle("Sign up");
   const navigate = useNavigate();
   const registerTrader = useTradingStore((state) => state.registerTrader);
   const logInAsTrader = useAuthStore((state) => state.logInAsTrader);
