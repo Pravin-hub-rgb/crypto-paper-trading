@@ -2,6 +2,8 @@ import { Component, type ReactNode } from "react";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
+  /** TR-19: the app-root copy; the chart keeps the original default. */
+  message?: string;
 }
 
 interface ErrorBoundaryState {
@@ -27,7 +29,8 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
           className="flex flex-col items-center justify-center gap-3 p-8 text-center"
         >
           <p className="text-sm text-gray-400">
-            The chart hit an unexpected error and couldn't render.
+            {this.props.message ??
+              "The chart hit an unexpected error and couldn't render."}
           </p>
           <button
             onClick={() => this.setState({ hasError: false })}
