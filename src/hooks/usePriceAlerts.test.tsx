@@ -4,7 +4,11 @@ import { usePriceAlerts } from "./usePriceAlerts";
 import { useTradingStore, type Price } from "../store/useTradingStore";
 import { useAuthStore } from "../store/useAuthStore";
 import { useToastStore } from "../store/useToastStore";
+import { beep } from "../utils/sound";
 import type { AlertDirection, Symbol } from "../types/trading";
+
+// TR-17 (SET-3): the sound is a side effect — assert the call, not the audio
+vi.mock("../utils/sound", () => ({ beep: vi.fn() }));
 
 const setVisibility = (state: "visible" | "hidden") => {
   Object.defineProperty(document, "visibilityState", {
@@ -28,6 +32,7 @@ const addAlert = (symbol: Symbol, target: number, direction: AlertDirection) => 
 };
 
 beforeEach(() => {
+  vi.clearAllMocks();
   useAuthStore.setState({ activeTraderId: "demo-1" });
   useTradingStore.setState({ alerts: [], prices: {} });
   useToastStore.setState({ message: null });
@@ -120,6 +125,31 @@ describe("usePriceAlerts (TR-15, ALERT-2/ALERT-4)", () => {
     expect(notification).toHaveBeenCalledWith("Price alert", {
       body: "BTC went above 70,000",
     });
+    expect(useToastStore.getState().message).toBe("BTC went above 70,000");
+  });
+
+  it("beeps when the firing trader has sounds on (SET-3)", () => {
+    useTradingStore.getState().updateSettings("demo-1", { alertSound: true });
+    addAlert("BTCUSDT", 70000, "ABOVE");
+    renderHook(() => usePriceAlerts());
+
+    setPrices({ BTCUSDT: { price: 70001, changePct24h: 0 } });
+
+    expect(beep).toHaveBeenCalledTimes(1);
+    expect(useToastStore.getState().message).toBe("BTC went above 70,000");
+  });
+
+  it("stays quiet when the trader turned sounds off (SET-3)", () => {
+    useTradingStore.getState().updateSettings("demo-1", {
+      alertSound: false,
+    });
+    addAlert("BTCUSDT", 70000, "ABOVE");
+    renderHook(() => usePriceAlerts());
+
+    setPrices({ BTCUSDT: { price: 70001, changePct24h: 0 } });
+
+    expect(beep).not.toHaveBeenCalled();
+    // only the sound is gated — the toast still carries the alert
     expect(useToastStore.getState().message).toBe("BTC went above 70,000");
   });
 });

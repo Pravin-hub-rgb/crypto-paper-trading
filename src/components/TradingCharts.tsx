@@ -7,6 +7,7 @@ import {
   type ISeriesApi,
 } from "lightweight-charts";
 import { useEffect, useRef } from "react";
+import { useTheme } from "../hooks/useTheme";
 import type { Candle } from "../types/charts";
 
 interface TradingChartsProps {
@@ -26,6 +27,7 @@ export default function TradingCharts({ data = [], tick = null, indicators }: Tr
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const indicatorSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const theme = useTheme();
 
   useEffect(() => {
     const container = chartContainerRef.current;
@@ -74,6 +76,39 @@ export default function TradingCharts({ data = [], tick = null, indicators }: Tr
       seriesRef.current = null;
     };
   }, []);
+
+  // TR-17 (SET-1): recolor in place when the theme flips — applyOptions, NOT
+  // a rebuild, so the loaded candles and the indicator line survive the flip.
+  // The ref guard skips the mount pass: the creation effect above already
+  // read the current tokens.
+  const themeRef = useRef(theme);
+  useEffect(() => {
+    if (themeRef.current === theme) return;
+    themeRef.current = theme;
+    const container = chartContainerRef.current;
+    const chart = chartRef.current;
+    if (!container || !chart) return;
+
+    const styles = getComputedStyle(container);
+    const text = token(styles, "--color-text", "#E6EAF2");
+    const border = token(styles, "--color-border", "#263049");
+    const profit = token(styles, "--color-profit", "#22C55E");
+    const loss = token(styles, "--color-loss", "#F6465D");
+
+    chart.applyOptions({
+      layout: { textColor: text },
+      grid: { vertLines: { color: border }, horzLines: { color: border } },
+    });
+    seriesRef.current?.applyOptions({
+      upColor: profit,
+      downColor: loss,
+      borderUpColor: profit,
+      borderDownColor: loss,
+      wickUpColor: profit,
+      wickDownColor: loss,
+    });
+    indicatorSeriesRef.current?.applyOptions({ color: profit });
+  }, [theme]);
 
   // TR-14: create the indicator line series once an indicator is provided
   useEffect(() => {

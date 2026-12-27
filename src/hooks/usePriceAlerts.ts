@@ -3,6 +3,7 @@ import { useTradingStore } from "../store/useTradingStore";
 import { useAuthStore } from "../store/useAuthStore";
 import { useToastStore } from "../store/useToastStore";
 import { usePageVisible } from "./usePageVisible";
+import { beep } from "../utils/sound";
 import type { Alert } from "../types/trading";
 
 const shortName = (symbol: string) => symbol.replace("USDT", "");
@@ -49,12 +50,14 @@ export function usePriceAlerts() {
 
   useEffect(() => {
     const check = () => {
-      const { prices, alerts, fireAlert } = useTradingStore.getState();
+      const { prices, alerts, traders, fireAlert } = useTradingStore.getState();
       const traderId = useAuthStore.getState().activeTraderId;
       if (!traderId) return; // logged out: nothing to check
 
       const visible = document.visibilityState === "visible";
       const away = Date.now() < awayUntilRef.current;
+      // SET-3: the firing trader's own sound preference (default: on)
+      const soundOn = traders[traderId]?.settings.alertSound ?? false;
 
       for (const alert of alerts) {
         if (!alert.enabled || alert.traderId !== traderId) continue; // paused / fired / someone else's
@@ -75,6 +78,7 @@ export function usePriceAlerts() {
           } ${formatTarget(alert.target)}${away ? " while you were away" : ""}`;
 
         useToastStore.getState().show(message); // in-app toast (ALERT-2)
+        if (soundOn) beep(); // TR-17 (SET-3)
 
         if (
           typeof Notification !== "undefined" &&
