@@ -10,6 +10,7 @@ import Settings from "./features/settings/Settings";
 import { useBinanceWebSocket } from "./hooks/useBinanceWebSocket";
 import { useConnectionMonitor } from "./hooks/useConnectionMonitor";
 import { usePageVisible } from "./hooks/usePageVisible";
+import { usePriceAlerts } from "./hooks/usePriceAlerts";
 import { useTradingStore } from "./store/useTradingStore";
 import { COINS } from "./constants/coins";
 import Signup from "./features/auth/Signup";
@@ -20,6 +21,7 @@ const symbols = COINS.map((c) => c.symbol)
 function App() {
   const { reconnect } = useBinanceWebSocket(symbols);
   useConnectionMonitor(reconnect);
+  usePriceAlerts(); // TR-15: alerts fire on every page, not just the Dashboard
   const updatingTimerRef = useRef<number | null>(null);
 
   // RES-4: a hidden tab returning checks the feed (reconnects if it is not
