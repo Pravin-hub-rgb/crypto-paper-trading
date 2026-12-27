@@ -240,21 +240,34 @@ describe("updateSettings (TR-17, SET-1/2/3)", () => {
 
 describe("changeNickname (TR-17, AUTH-6/SET-4)", () => {
   it("trims, changes and persists the nickname", () => {
-    const result = getState().changeNickname("demo-1", "  New Name  ");
+    const result = getState().changeNickname("demo-1", "  New_Name  ");
 
     expect(result.ok).toBe(true);
-    expect(getState().traders["demo-1"].nickname).toBe("New Name");
+    expect(getState().traders["demo-1"].nickname).toBe("New_Name");
 
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
-    expect(stored.state.traders["demo-1"].nickname).toBe("New Name");
+    expect(stored.state.traders["demo-1"].nickname).toBe("New_Name");
   });
 
   it("rejects a nickname another trader owns, case-insensitively", () => {
-    // demo-2 owns "Trader B"
-    const result = getState().changeNickname("demo-1", "trader b");
+    // demo-4 owns "CryptoRaj"
+    const result = getState().changeNickname("demo-1", "cryptoraj");
 
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toBe("Nickname is already taken.");
+    expect(getState().traders["demo-1"].nickname).toBe("Trader A");
+  });
+
+  it("rejects a nickname outside the NFR-4 pattern (spaces, symbols, too short)", () => {
+    expect(
+      getState().changeNickname("demo-1", "has space").ok,
+    ).toBe(false);
+    expect(
+      getState().changeNickname("demo-1", "no!").ok,
+    ).toBe(false);
+    expect(
+      getState().changeNickname("demo-1", "ab").ok,
+    ).toBe(false);
     expect(getState().traders["demo-1"].nickname).toBe("Trader A");
   });
 
@@ -274,6 +287,150 @@ describe("changeNickname (TR-17, AUTH-6/SET-4)", () => {
     const result = getState().changeNickname("does-not-exist", "Nobody");
 
     expect(result.ok).toBe(false);
+  });
+});
+
+/** A user account (never re-seeded) with trades, an alert and custom settings. */
+const seedUserAccount = () => {
+  useTradingStore.setState({
+    traders: {
+      ...SEED_TRADERS,
+      "user-1": {
+        id: "user-1",
+        username: "me",
+        password: "pw",
+        nickname: "Me",
+        cash: 7500,
+        resetCount: 2,
+        joinedAt: 1,
+        isDemo: false,
+        settings: {
+          ...DEFAULT_SETTINGS,
+          theme: "light",
+          alertSound: false,
+        },
+        watchlist: ["ETHUSDT"],
+      },
+    },
+    trades: [
+      ...SEED_TRADES,
+      {
+        id: "u1",
+        traderId: "user-1",
+        symbol: "ETHUSDT",
+        side: "BUY",
+        quantity: 1,
+        price: 3000,
+        fee: 3,
+        timestamp: "2026-12-01T00:00:00Z",
+        realizedPnL: null,
+      },
+      {
+        id: "u2",
+        traderId: "user-1",
+        symbol: "ETHUSDT",
+        side: "SELL",
+        quantity: 1,
+        price: 3500,
+        fee: 3.5,
+        timestamp: "2026-12-02T00:00:00Z",
+        realizedPnL: 497,
+      },
+    ],
+    alerts: [
+      {
+        id: "a1",
+        traderId: "user-1",
+        symbol: "BTCUSDT",
+        target: 70000,
+        direction: "ABOVE",
+        enabled: true,
+      },
+    ],
+  });
+};
+
+describe("resetAccount (TR-18, SET-5)", () => {
+  it("resets cash to 10,000, clears trades and bumps the reset count", () => {
+    seedUserAccount();
+    const tradesBefore = getState().trades.length;
+
+    getState().resetAccount("user-1");
+
+    const me = getState().traders["user-1"];
+    expect(me.cash).toBe(10000);
+    expect(me.resetCount).toBe(3); // 2 + 1
+    // both of my trades gone, everyone else's untouched (2 seed trades left)
+    expect(getState().trades.filter((t) => t.traderId === "user-1")).toEqual(
+      [],
+    );
+    expect(getState().trades.length).toBe(tradesBefore - 2);
+    expect(
+      getState().trades.filter((t) => t.traderId === "demo-1").length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("keeps alerts, settings and the watchlist (SET-5)", () => {
+    seedUserAccount();
+    const settingsBefore = getState().traders["user-1"].settings;
+
+    getState().resetAccount("user-1");
+
+    expect(getState().traders["user-1"].settings).toEqual(settingsBefore);
+    expect(getState().traders["user-1"].watchlist).toEqual(["ETHUSDT"]);
+    expect(getState().alerts).toHaveLength(1);
+    expect(getState().alerts[0].enabled).toBe(true);
+  });
+
+  it("ignores demo accounts — their data is re-seeded on reload", () => {
+    const demo = { ...getState().traders["demo-1"] };
+    const tradeCount = getState().trades.length;
+
+    getState().resetAccount("demo-1");
+
+    expect(getState().traders["demo-1"]).toEqual(demo);
+    expect(getState().trades).toHaveLength(tradeCount);
+  });
+
+  it("ignores an unknown trader id", () => {
+    const count = Object.keys(getState().traders).length;
+
+    getState().resetAccount("does-not-exist");
+
+    expect(Object.keys(getState().traders)).toHaveLength(count);
+  });
+});
+
+describe("clearAllData (TR-18, SET-6)", () => {
+  it("removes both storage keys — even though persist rewrites on every set", () => {
+    localStorage.setItem("trading-store", '{"state":{}}');
+    localStorage.setItem("trading-dashboard-auth", '{"state":{}}');
+
+    getState().clearAllData();
+
+    // the ordering inside the action matters: set first, remove after
+    expect(localStorage.getItem("trading-store")).toBeNull();
+    expect(localStorage.getItem("trading-dashboard-auth")).toBeNull();
+  });
+
+  it("logs the user out", () => {
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+
+    getState().clearAllData();
+
+    expect(useAuthStore.getState().activeTraderId).toBeNull();
+  });
+
+  it("reseeds the session so it behaves like a fresh install", () => {
+    seedUserAccount();
+    useAuthStore.setState({ activeTraderId: "user-1" });
+
+    getState().clearAllData();
+
+    expect(Object.keys(getState().traders)).toHaveLength(25);
+    expect(getState().trades).toEqual(SEED_TRADES);
+    expect(getState().alerts).toEqual([]);
+    expect(getState().traders["demo-1"].cash).toBe(4187.2); // seed cash
   });
 });
 

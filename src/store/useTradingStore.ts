@@ -9,6 +9,7 @@ import type {
   TraderSettings,
 } from "../types/trading";
 import { DEFAULT_SETTINGS } from "../types/trading";
+import { isValidNickname } from "../features/auth/signupSchema";
 import { SEED_TRADERS } from "../data/seedTraders";
 import { persist } from "zustand/middleware";
 import { SEED_TRADES } from "../data/seedTrades";
@@ -22,6 +23,7 @@ import {
   sellProceeds,
 } from "../utils/trading";
 import { useAuthStore } from "./useAuthStore";
+import { AUTH_STORAGE_KEY, TRADING_STORAGE_KEY } from "../constants/storage";
 
 export type Price = {
   price: number;
@@ -160,6 +162,13 @@ type TradingState = {
   updateSettings: (traderId: string, patch: Partial<TraderSettings>) => void;
   /** TR-17 (AUTH-6/SET-4): change nickname — unique, username stays fixed. */
   changeNickname: (traderId: string, nickname: string) => NicknameResult;
+  /**
+   * TR-18 (SET-5): fresh $10,000, trades cleared, reset count +1 — alerts
+   * and settings survive. No-op for demo accounts (see the action).
+   */
+  resetAccount: (traderId: string) => void;
+  /** TR-18 (SET-6): wipe everything this browser stored, log out, reseed. */
+  clearAllData: () => void;
   /**
    * TRADE-1/4/7/9 — the gatekeeper: validates the order again and executes a
    * market buy at the latest live price, fee included in the cash deduction.
@@ -302,6 +311,15 @@ export const useTradingStore = create<TradingState>()(
         if (!trader) return { ok: false, error: "Account not found." };
         const trimmed = nickname.trim();
         if (!trimmed) return { ok: false, error: "Nickname cannot be empty." };
+        // NFR-4 (TR-19): the same format rule as sign-up. Your own current
+        // nickname is exempt — seeded demo nicknames contain spaces, and
+        // AUTH-6 explicitly allows keeping your own.
+        if (trimmed !== trader.nickname && !isValidNickname(trimmed)) {
+          return {
+            ok: false,
+            error: "Nickname must be 3–16 letters, numbers and underscore",
+          };
+        }
         // AUTH-6: unique among nicknames — but your own is obviously allowed
         const taken = get().selectTraderByNickname(trimmed);
         if (taken && taken.id !== traderId) {
@@ -314,6 +332,35 @@ export const useTradingStore = create<TradingState>()(
           },
         }));
         return { ok: true };
+      },
+      resetAccount: (traderId) => {
+        const trader = get().traders[traderId];
+        // Demo accounts can't be reset: migratePersisted re-seeds their cash,
+        // trades and resetCount from SEED_* on every reload (TR-3's re-sync),
+        // so the reset would silently undo itself on refresh.
+        if (!trader || trader.isDemo) return;
+        set((state) => ({
+          traders: {
+            ...state.traders,
+            // the spread keeps settings, watchlist and reset history (SET-5)
+            [traderId]: {
+              ...trader,
+              cash: 10000,
+              resetCount: trader.resetCount + 1,
+            },
+          },
+          // positions are derived from trades → clearing these empties both
+          trades: state.trades.filter((trade) => trade.traderId !== traderId),
+          // alerts deliberately untouched — SET-5 keeps them
+        }));
+      },
+      clearAllData: () => {
+        // fresh-install state first: the persist middleware rewrites its key
+        // on every set, so the removal below must happen AFTER this
+        set({ traders: SEED_TRADERS, trades: SEED_TRADES, alerts: [] });
+        useAuthStore.getState().logout();
+        localStorage.removeItem(TRADING_STORAGE_KEY);
+        localStorage.removeItem(AUTH_STORAGE_KEY);
       },
       buy: (symbol, quantity) => {
         // who is buying? read the auth store inside the action (both stores
@@ -536,7 +583,7 @@ export const useTradingStore = create<TradingState>()(
       },
     }),
     {
-      name: "trading-store",
+      name: TRADING_STORAGE_KEY,
       partialize: (state) => ({
         traders: state.traders,
         trades: state.trades,

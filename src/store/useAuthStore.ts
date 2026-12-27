@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { useTradingStore } from "./useTradingStore";
+import { AUTH_STORAGE_KEY } from "../constants/storage";
 
 type LoginResult = { ok: true } | { ok: false; error: string };
 
@@ -29,7 +30,7 @@ export const useAuthStore = create<AuthState>()(
       logout: () => set({ activeTraderId: null }),
     }),
     {
-      name: "trading-dashboard-auth",
+      name: AUTH_STORAGE_KEY,
     },
   ),
 );
