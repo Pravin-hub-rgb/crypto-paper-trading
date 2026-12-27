@@ -177,3 +177,29 @@ describe("indicator times stay unique (TR-14 regression)", () => {
     }
   });
 });
+
+describe("chart text summary (TR-19, NFR-3)", () => {
+  it("offers a text summary of the loaded candles to screen readers", async () => {
+    // three history candles; the last is the "forming" one, so it is shown
+    const history = [0, 1, 2].map((i) => ({
+      time: i * 60,
+      open: 100 + i,
+      high: 101 + i,
+      low: 99 + i,
+      close: 100 + i,
+    }));
+    vi.mocked(fetchKlines).mockResolvedValue(history);
+
+    await act(async () => {
+      render(<ChartPanel />);
+    });
+
+    const summary = screen.getByText(
+      (content, element) =>
+        element?.tagName === "P" && /Latest candle/.test(content),
+    );
+    expect(summary.textContent).toContain("chart, 3 candles loaded");
+    expect(summary.textContent).toContain("open 102");
+    expect(summary.textContent).toContain("close 102");
+  });
+});

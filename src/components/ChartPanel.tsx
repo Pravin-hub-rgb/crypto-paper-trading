@@ -204,8 +204,19 @@ function ChartCanvas({ symbol, interval, showSma, showRsi, showMacd }: ChartCanv
     return { values: indicatorState.sma, times: indicatorState.times };
   }, [showSma, indicatorState]);
 
+  // TR-19 (NFR-3): the canvas is invisible to assistive tech — a text
+  // summary of the latest candle keeps the chart describable
+  const latest = tick ?? data[data.length - 1] ?? null;
+
   return (
     <>
+      {latest && (
+        <p className="sr-only">
+          {symbol} {interval} chart, {data.length} candles loaded. Latest
+          candle: open {latest.open}, high {latest.high}, low {latest.low},
+          close {latest.close}.
+        </p>
+      )}
       <TradingCharts data={data} tick={tick} indicators={smaIndicator} />
       {showRsi && indicatorState && (
         <IndicatorPane title="RSI (14)" values={indicatorState.rsi} times={indicatorState.times} />
