@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { migratePersisted, useTradingStore } from "./useTradingStore";
 import { useAuthStore } from "./useAuthStore";
 import { SEED_TRADERS } from "../data/seedTraders";
@@ -19,11 +19,16 @@ beforeEach(() => {
   useTradingStore.setState({
     traders: SEED_TRADERS,
     trades: SEED_TRADES,
+    alerts: [],
     prices: {},
     connectionStatus: "live",
     feedUpdating: false,
   });
   useAuthStore.setState({ activeTraderId: null });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe("selectTraderById", () => {
@@ -205,7 +210,7 @@ describe("dismissWelcome (EMP-4)", () => {
 });
 
 describe("persistence (partialize)", () => {
-  it("persists traders and trades — never live prices", () => {
+  it("persists traders, trades and alerts — never live prices", () => {
     useTradingStore.setState({
       prices: { BTCUSDT: { price: 67234.51, changePct24h: 1.87 } },
     });
@@ -215,7 +220,7 @@ describe("persistence (partialize)", () => {
     );
 
     expect(partial).toBeDefined();
-    expect(Object.keys(partial!)).toEqual(["traders", "trades"]);
+    expect(Object.keys(partial!)).toEqual(["traders", "trades", "alerts"]);
     expect(partial).not.toHaveProperty("prices");
     expect(partial).not.toHaveProperty("connection");
   });
@@ -235,7 +240,7 @@ describe("persistence (partialize)", () => {
     useTradingStore.setState((state) => ({ trades: [...state.trades, newTrade] }));
 
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
-    expect(stored.version).toBe(6);
+    expect(stored.version).toBe(7);
     expect(stored.state.trades).toHaveLength(SEED_TRADES.length + 1);
     expect(stored.state.trades).toContainEqual(newTrade);
     // live prices still never written
@@ -243,7 +248,7 @@ describe("persistence (partialize)", () => {
   });
 });
 
-describe("migratePersisted (old persisted data → v6)", () => {
+describe("migratePersisted (old persisted data → v7)", () => {
   it("fills in trades when the old payload only had traders", () => {
     const oldPayload = { traders: SEED_TRADERS };
 
@@ -460,7 +465,7 @@ describe("buy (TR-8)", () => {
     expect(getState().buy("ETHUSDT", 0.5).ok).toBe(true);
 
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
-    expect(stored.version).toBe(6);
+    expect(stored.version).toBe(7);
     expect(stored.state.trades.at(-1)).toMatchObject({
       traderId: "demo-1",
       symbol: "ETHUSDT",
@@ -628,7 +633,7 @@ describe("sell (TR-9)", () => {
     expect(getState().sell("ETHUSDT", 1).ok).toBe(true);
 
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
-    expect(stored.version).toBe(6);
+    expect(stored.version).toBe(7);
     expect(stored.state.trades.at(-1)).toMatchObject({
       traderId: "demo-1",
       symbol: "ETHUSDT",
@@ -716,5 +721,153 @@ describe("TRADE-8 (the feed must be live to trade)", () => {
 
     expect(getState().buy("ETHUSDT", 0.5).ok).toBe(true);
     expect(getState().sell("ETHUSDT", 0.5).ok).toBe(true);
+  });
+});
+
+describe("alerts (TR-15, ALERT-1/ALERT-3)", () => {
+  it("adds an enabled alert for the active trader", () => {
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+
+    const result = getState().addAlert({
+      symbol: "BTCUSDT",
+      target: 70000,
+      direction: "ABOVE",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.alert).toMatchObject({
+      traderId: "demo-1",
+      symbol: "BTCUSDT",
+      target: 70000,
+      direction: "ABOVE",
+      enabled: true,
+    });
+    expect(getState().alerts).toEqual([result.alert]);
+  });
+
+  it("rejects a logged-out caller and a non-positive target", () => {
+    const loggedOut = getState().addAlert({
+      symbol: "BTCUSDT",
+      target: 70000,
+      direction: "ABOVE",
+    });
+    expect(loggedOut).toEqual({ ok: false, error: "Log in first." });
+
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+    for (const target of [0, -5, Number.NaN]) {
+      const bad = getState().addAlert({
+        symbol: "BTCUSDT",
+        target,
+        direction: "ABOVE",
+      });
+      expect(bad.ok).toBe(false);
+    }
+    expect(getState().alerts).toEqual([]);
+  });
+
+  it("pauses and resumes only that alert", () => {
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+    getState().addAlert({ symbol: "BTCUSDT", target: 70000, direction: "ABOVE" });
+    getState().addAlert({ symbol: "ETHUSDT", target: 3000, direction: "BELOW" });
+    const [first, second] = getState().alerts;
+
+    getState().setAlertEnabled(first.id, false);
+    expect(getState().alerts.find((a) => a.id === first.id)?.enabled).toBe(false);
+    expect(getState().alerts.find((a) => a.id === second.id)?.enabled).toBe(true);
+
+    getState().setAlertEnabled(first.id, true);
+    expect(getState().alerts.find((a) => a.id === first.id)?.enabled).toBe(true);
+  });
+
+  it("deletes only that alert", () => {
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+    getState().addAlert({ symbol: "BTCUSDT", target: 70000, direction: "ABOVE" });
+    getState().addAlert({ symbol: "ETHUSDT", target: 3000, direction: "BELOW" });
+    const [first, second] = getState().alerts;
+
+    getState().deleteAlert(first.id);
+
+    expect(getState().alerts).toHaveLength(1);
+    expect(getState().alerts[0].id).toBe(second.id);
+  });
+
+  it("fires exactly once — the second call gets null", () => {
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+    const result = getState().addAlert({
+      symbol: "BTCUSDT",
+      target: 70000,
+      direction: "ABOVE",
+    });
+    if (!result.ok) throw new Error("setup failed");
+
+    // the crossing: the caller gets the alert back to build its message
+    expect(getState().fireAlert(result.alert.id)).toMatchObject({
+      symbol: "BTCUSDT",
+      target: 70000,
+      direction: "ABOVE",
+    });
+    // the next price tick: silent no-op
+    expect(getState().fireAlert(result.alert.id)).toBeNull();
+    // switched off, not deleted — it stays in the list
+    expect(getState().alerts).toHaveLength(1);
+    expect(getState().alerts[0].enabled).toBe(false);
+  });
+
+  it("never fires a paused alert", () => {
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+    const result = getState().addAlert({
+      symbol: "BTCUSDT",
+      target: 70000,
+      direction: "ABOVE",
+    });
+    if (!result.ok) throw new Error("setup failed");
+    getState().setAlertEnabled(result.alert.id, false);
+
+    expect(getState().fireAlert(result.alert.id)).toBeNull();
+    expect(getState().alerts[0].enabled).toBe(false);
+  });
+
+  it("requests browser permission on the first alert only", () => {
+    const requestPermission = vi.fn().mockResolvedValue("granted");
+    vi.stubGlobal("Notification", { permission: "default", requestPermission });
+    useAuthStore.setState({ activeTraderId: "demo-1" });
+
+    getState().addAlert({ symbol: "BTCUSDT", target: 70000, direction: "ABOVE" });
+    expect(requestPermission).toHaveBeenCalledTimes(1);
+
+    // the browser now reports granted — never prompt again
+    vi.stubGlobal("Notification", { permission: "granted", requestPermission });
+    getState().addAlert({ symbol: "ETHUSDT", target: 3000, direction: "BELOW" });
+    expect(requestPermission).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("alerts persistence (TR-15)", () => {
+  it("gives an old payload an empty alerts array", () => {
+    const result = migratePersisted({ traders: SEED_TRADERS });
+
+    expect(result.alerts).toEqual([]);
+  });
+
+  it("keeps the alerts a payload already has", () => {
+    const alerts = [
+      {
+        id: "a-1",
+        traderId: "demo-1",
+        symbol: "BTCUSDT" as const,
+        target: 70000,
+        direction: "ABOVE" as const,
+        enabled: true,
+      },
+    ];
+
+    const result = migratePersisted({
+      traders: SEED_TRADERS,
+      trades: SEED_TRADES,
+      alerts,
+    });
+
+    expect(result.alerts).toEqual(alerts);
   });
 });

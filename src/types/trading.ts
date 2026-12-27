@@ -25,6 +25,22 @@ export type Trader = {
   watchlist: Symbol[];
 };
 
+export type AlertDirection = "ABOVE" | "BELOW";
+
+/**
+ * TR-15 (ALERT-1): a notification-only price trigger — there is no automatic
+ * selling (ALERT-5). Stored flat in the store like Trade, keyed by traderId.
+ */
+export interface Alert {
+  id: string;
+  traderId: string;
+  symbol: Symbol;
+  target: number;
+  direction: AlertDirection;
+  /** false = paused or already fired; only enabled alerts are ever checked */
+  enabled: boolean;
+}
+
 export type Side = "BUY" | "SELL";
 
 export interface Trade {

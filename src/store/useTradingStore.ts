@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Side, Symbol, Trade, Trader } from "../types/trading";
+import type { Alert, AlertDirection, Side, Symbol, Trade, Trader } from "../types/trading";
 import { SEED_TRADERS } from "../data/seedTraders";
 import { persist } from "zustand/middleware";
 import { SEED_TRADES } from "../data/seedTrades";
@@ -23,6 +23,7 @@ type RegisterResult =
   | { ok: false; field: "username" | "nickname"; error: string };
 type BuyResult = { ok: true; trade: Trade } | { ok: false; error: string };
 type SellResult = { ok: true; trade: Trade } | { ok: false; error: string };
+type AddAlertResult = { ok: true; alert: Alert } | { ok: false; error: string };
 
 /** TRADE-4: quantity rules shared by buy and sell — returns an error or null. */
 function quantityError(quantity: number): string | null {
@@ -36,7 +37,11 @@ function quantityError(quantity: number): string | null {
 }
 
 /** The shape we save: live data (prices, connection) never goes in here. */
-type PersistedState = { traders: Record<string, Trader>; trades: Trade[] };
+type PersistedState = {
+  traders: Record<string, Trader>;
+  trades: Trade[];
+  alerts: Alert[];
+};
 
 /**
  * v1/v2 stored only { traders } — trades did not exist yet. Fill the gaps:
@@ -88,7 +93,12 @@ export function migratePersisted(persisted: unknown): PersistedState {
     (trade) => !/^t-\d+$/.test(trade.id),
   );
 
-  return { traders, trades: [...SEED_TRADES, ...userTrades] };
+  // v7: every payload written before alerts existed starts with none
+  return {
+    traders,
+    trades: [...SEED_TRADES, ...userTrades],
+    alerts: Array.isArray(old.alerts) ? old.alerts : [],
+  };
 }
 
 export type ConnectionStatus =
@@ -137,6 +147,16 @@ type TradingState = {
   setFeedUpdating: (updating: boolean) => void;
   addToWatchlist: (symbol: Symbol) => void;
   removeFromWatchlist: (symbol: Symbol) => void;
+  alerts: Alert[];
+  addAlert: (input: {
+    symbol: Symbol;
+    target: number;
+    direction: AlertDirection;
+  }) => AddAlertResult;
+  setAlertEnabled: (id: string, enabled: boolean) => void;
+  deleteAlert: (id: string) => void;
+  /** Returns the alert the first time it fires, null on every call after. */
+  fireAlert: (id: string) => Alert | null;
 };
 
 export const useTradingStore = create<TradingState>()(
@@ -144,6 +164,7 @@ export const useTradingStore = create<TradingState>()(
     (set, get) => ({
       prices: {},
       traders: SEED_TRADERS,
+      alerts: [],
       updatePrice: (symbol, price, changePct24h) =>
         set((state) => ({
           prices: {
@@ -399,14 +420,65 @@ export const useTradingStore = create<TradingState>()(
           },
         }));
       },
+      addAlert: ({ symbol, target, direction }) => {
+        const traderId = useAuthStore.getState().activeTraderId; // same inside-action auth read as buy/sell
+        if (!traderId) return { ok: false, error: "Log in first." };
+        if (!Number.isFinite(target) || target <= 0) {
+          return { ok: false, error: "Target must be a positive price." };
+        }
+
+        const alert: Alert = {
+          id: crypto.randomUUID(),
+          traderId,
+          symbol,
+          target,
+          direction,
+          enabled: true, // a new alert starts armed
+        };
+        set((state) => ({ alerts: [...state.alerts, alert] }));
+
+        // "permission is requested when the FIRST alert is created": browsers
+        // only ever prompt while permission is still "default", so the guard
+        // IS the "first" (jsdom / unsupported browsers skip it, and the
+        // in-app toast never depends on it)
+        if (
+          typeof Notification !== "undefined" &&
+          Notification.permission === "default"
+        ) {
+          void Notification.requestPermission(); // fire-and-forget; we don't await it
+        }
+
+        return { ok: true, alert };
+      },
+      setAlertEnabled: (id, enabled) =>
+        set((state) => ({
+          alerts: state.alerts.map((a) =>
+            a.id === id ? { ...a, enabled } : a,
+          ),
+        })),
+      deleteAlert: (id) =>
+        set((state) => ({ alerts: state.alerts.filter((a) => a.id !== id) })),
+      fireAlert: (id) => {
+        const alert = get().alerts.find((a) => a.id === id);
+        // already fired / paused / deleted — the caller stays silent
+        if (!alert || !alert.enabled) return null;
+        // check and flip inside one synchronous set: no price tick in between
+        set((state) => ({
+          alerts: state.alerts.map((a) =>
+            a.id === id ? { ...a, enabled: false } : a,
+          ),
+        }));
+        return alert; // caller builds the toast from this
+      },
     }),
     {
       name: "trading-store",
       partialize: (state) => ({
         traders: state.traders,
         trades: state.trades,
+        alerts: state.alerts,
       }),
-      version: 6,
+      version: 7,
       migrate: (persisted) => migratePersisted(persisted),
     },
   ),
