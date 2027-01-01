@@ -19,8 +19,13 @@ interface TradingChartsProps {
   indicators?: { values: (number | null)[]; times: number[] };
 }
 
-const token = (styles: CSSStyleDeclaration, name: string, fallback: string) =>
-  styles.getPropertyValue(name).trim() || fallback;
+// The chart card is dark by design (ChartPanel: bg-black/40) — it keeps the
+// dark palette in light mode too, so use the dark values directly instead
+// of the theme CSS variables.
+const TEXT = "#E6EAF2";
+const BORDER = "#263049";
+const PROFIT = "#22C55E";
+const LOSS = "#F6465D";
 
 export default function TradingCharts({ data = [], tick = null, indicators }: TradingChartsProps) {
   const chartContainerRef = useRef<HTMLDivElement>(null);
@@ -33,11 +38,10 @@ export default function TradingCharts({ data = [], tick = null, indicators }: Tr
     const container = chartContainerRef.current;
     if (!container) return;
 
-    const styles = getComputedStyle(container);
-    const text = token(styles, "--color-text", "#E6EAF2");
-    const border = token(styles, "--color-border", "#263049");
-    const profit = token(styles, "--color-profit", "#22C55E");
-    const loss = token(styles, "--color-loss", "#F6465D");
+    const text = TEXT;
+    const border = BORDER;
+    const profit = PROFIT;
+    const loss = LOSS;
 
     const chart = createChart(container, {
       layout: {
@@ -94,11 +98,10 @@ export default function TradingCharts({ data = [], tick = null, indicators }: Tr
     const chart = chartRef.current;
     if (!container || !chart) return;
 
-    const styles = getComputedStyle(container);
-    const text = token(styles, "--color-text", "#E6EAF2");
-    const border = token(styles, "--color-border", "#263049");
-    const profit = token(styles, "--color-profit", "#22C55E");
-    const loss = token(styles, "--color-loss", "#F6465D");
+    const text = TEXT;
+    const border = BORDER;
+    const profit = PROFIT;
+    const loss = LOSS;
 
     chart.applyOptions({
       layout: { textColor: text },
@@ -120,8 +123,7 @@ export default function TradingCharts({ data = [], tick = null, indicators }: Tr
     if (!indicators || indicatorSeriesRef.current || !chartRef.current) return;
     const container = chartContainerRef.current;
     if (!container) return;
-    const styles = getComputedStyle(container);
-    const profit = token(styles, "--color-profit", "#22C55E");
+    const profit = PROFIT;
     indicatorSeriesRef.current = chartRef.current.addSeries(LineSeries, {
       color: profit,
     });
