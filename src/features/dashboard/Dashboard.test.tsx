@@ -54,7 +54,28 @@ describe("trade panel (TR-8)", () => {
     expect(confirmButton().disabled).toBe(true);
 
     pickEth();
+    expect(confirmButton().disabled).toBe(true); // still no quantity
+
+    typeQuantity("0.5");
     expect(confirmButton().disabled).toBe(false);
+  });
+
+  it("keeps Confirm disabled while the quantity is empty, with a hint", () => {
+    render(<Dashboard />);
+    pickEth();
+    setPrice("ETHUSDT", 3300);
+
+    expect(confirmButton().disabled).toBe(true);
+    expect(screen.getByText("Enter a quantity to continue.")).toBeTruthy();
+
+    typeQuantity("0.5");
+    expect(confirmButton().disabled).toBe(false);
+    expect(screen.queryByText("Enter a quantity to continue.")).toBeNull();
+
+    // clearing it again disables the button
+    typeQuantity("");
+    expect(confirmButton().disabled).toBe(true);
+    expect(screen.getByText("Enter a quantity to continue.")).toBeTruthy();
   });
 
   it("shows live price, fee, total and available cash for the order", () => {
@@ -185,13 +206,16 @@ describe("sell side UI (TR-9)", () => {
     expect(useToastStore.getState().message).toBe("Sold 2 ETH @ 3,500.00");
   });
 
-  it("keeps Confirm sell disabled until the price has loaded", () => {
+  it("keeps Confirm sell disabled until the price has loaded and a quantity is entered", () => {
     render(<Dashboard />);
     pickEth();
     fireEvent.click(sellTab());
     expect(confirmButton().disabled).toBe(true);
 
     setPrice("ETHUSDT", 3500);
+    expect(confirmButton().disabled).toBe(true); // price loaded, but no quantity
+
+    typeQuantity("1");
     expect(confirmButton().disabled).toBe(false);
   });
 
@@ -215,6 +239,7 @@ describe("feed guard UI (TR-11, TRADE-8)", () => {
     render(<Dashboard />);
     pickEth();
     setPrice("ETHUSDT", 3300);
+    typeQuantity("0.5");
     expect(confirmButton().disabled).toBe(false);
 
     act(() => {

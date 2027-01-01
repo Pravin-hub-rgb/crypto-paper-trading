@@ -68,7 +68,11 @@ export function TradePanel() {
   const side: Side = tradeSide === "SELL" && owned > 0 ? "SELL" : "BUY";
 
   const qty = Number(quantity);
-  const validQty = quantity !== "" && Number.isFinite(qty) && qty > 0;
+  const emptyQuantity = quantity.trim() === "";
+  const validQty = !emptyQuantity && Number.isFinite(qty) && qty > 0;
+  // the button is only worth pressing when there is a quantity to confirm
+  // (price/feed/quantity-invalid reasons are shown separately)
+  const confirmDisabled = price === undefined || !feedLive || emptyQuantity;
   const orderValue = validQty && price !== undefined ? qty * price : 0;
   const fee = round2(feeFor(orderValue));
   const total =
@@ -250,11 +254,14 @@ export function TradePanel() {
         <button
           type="button"
           onClick={handleConfirm}
-          disabled={price === undefined || !feedLive}
-          className="disabled:opacity-60"
+          disabled={confirmDisabled}
+          className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {side === "BUY" ? "Confirm buy" : "Confirm sell"}
         </button>
+        {emptyQuantity && price !== undefined && feedLive && (
+          <p className="mt-1 text-xs opacity-60">Enter a quantity to continue.</p>
+        )}
       </div>
     </div>
   );
